@@ -21,7 +21,6 @@
     "file-saver": "^2.0.5",
     "html2canvas": "^1.4.1",
     "html5-qrcode": "^2.3.8",
-    "jspdf": "^4.2.1",
     "jsqr": "^1.4.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
@@ -32,10 +31,15 @@
     "vite": "^6.4.4"
   },
   "overrides": {
-    "brace-expansion@^1.0.0": "1.1.21",
     "brace-expansion@^2.0.0": "2.1.7",
     "uuid": "^14.0.1",
-    "browserslist": "^4.28.9"
+    "browserslist": "^4.28.9",
+    "exceljs": {
+      "unzipper": "0.12.5",
+      "archiver-utils": {
+        "glob": "14.0.6"
+      }
+    }
   },
   "devDependencies": {
     "@types/file-saver": "^2.0.7",
