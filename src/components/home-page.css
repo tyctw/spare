@@ -274,6 +274,16 @@
   color: #181d32;
 }
 .home-page .home-background-orb { opacity: .17; }
+@media (max-width: 1023px) {
+  /* Avoid rasterizing two large blur layers and animating the banner while
+     the first interaction after a return to the homepage is in progress. */
+  .home-page .home-background-orb { display: none; }
+  .home-hero-kicker { backdrop-filter: none; }
+  .home-hero-caption mark { animation: none; background-size: 100% 100%; }
+  .home-page .app-header-root,
+  .home-page .app-header-shell,
+  .home-page .app-header-shell > a * { transition: none; }
+}
 .home-main { max-width: none; margin-top: 132px; padding-inline: 13px; }
 @media (max-width: 639px) {
   .home-main { margin-top: 124px; padding-inline: 9px; }

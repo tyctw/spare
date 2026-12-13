@@ -200,8 +200,9 @@ export function applyScoreValues(scoresRef: MutableRefObject<ScoreValues>, sette
 }
 
 export default function ExamScores({
-  region, scoresRef, settersRef, savedScoreRecords, isScoreAccountLoggedIn, onImportClick, onLogin,
+  animateForm, region, scoresRef, settersRef, savedScoreRecords, isScoreAccountLoggedIn, onImportClick, onLogin,
 }: {
+  animateForm: boolean;
   region: string;
   scoresRef: MutableRefObject<ScoreValues>;
   settersRef: MutableRefObject<ScoreSetters>;
@@ -212,7 +213,7 @@ export default function ExamScores({
 }) {
   return (
     <motion.section
-      initial={{ opacity: 0, y: 20 }}
+      initial={animateForm ? { opacity: 0, y: 20 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ delay: 0.3 }}
       className="home-scores-panel p-6 sm:p-8 bg-sky-100 border-[1.5px] border-slate-900 rounded-3xl shadow-[5px_5px_0px_0px_rgba(15,23,42,1)]"

@@ -16,8 +16,17 @@ type DrawerView = 'root' | MenuCategory | null;
 // A tap updates the visible menu immediately. Browser back gestures still
 // unwind one level at a time. Only history writes wait for a pending traversal.
 function useDrawerNavigation() {
-  const [view, setView] = useState<DrawerView>(null);
+  // Keep the last panel intact while it leaves the screen.
+  const [panel, setPanel] = useState<{ open: boolean; category: MenuCategory | null }>({ open: false, category: null });
+  const setView = useCallback((next: DrawerView) => {
+    setPanel(current => {
+      const open = next !== null;
+      const category = next === null ? current.category : next === 'root' ? null : next;
+      return open === current.open && category === current.category ? current : { open, category };
+    });
+  }, []);
   const depth = useRef(0);
+  const leaving = useRef<(() => void) | null>(null);
   const pending = useRef<DrawerView | undefined>(undefined);
   const savedRestoration = useRef<ScrollRestoration>('auto');
 
@@ -45,7 +54,22 @@ function useDrawerNavigation() {
       window.history.pushState({ ...window.history.state, navigationDrawerLevel: 'category' }, '');
       depth.current = 2;
     }
-  }, []);
+  }, [setView]);
+
+  // Navigate from the actual homepage entry. Otherwise Back can restore a
+  // category entry with manual scroll restoration and a closed React menu.
+  const openRoute = useCallback((href: string) => {
+    if (leaving.current) return;
+    const commit = () => {
+      window.clearTimeout(fallback);
+      leaving.current = null;
+      window.location.assign(withBasePath(href));
+    };
+    // Some embedded browsers suppress a requested history traversal.
+    const fallback = window.setTimeout(commit, 400);
+    leaving.current = commit;
+    navigate(null);
+  }, [navigate]);
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
@@ -56,6 +80,10 @@ function useDrawerNavigation() {
 
       const requested = pending.current;
       pending.current = undefined;
+      if (leaving.current && !atRoot) {
+        leaving.current();
+        return;
+      }
       if (requested !== undefined) {
         // A second tap may have reopened or closed the menu in the meantime.
         navigate(requested);
@@ -65,9 +93,9 @@ function useDrawerNavigation() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [navigate]);
+  }, [navigate, setView]);
 
-  return { view, navigate };
+  return { panel, navigate, openRoute };
 }
 
 const CategoryButtons = memo(function CategoryButtons({ onSelect }: {
@@ -123,9 +151,8 @@ function SocialLinks() {
 const listClass = 'custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain rounded-t-[2rem] bg-white p-4';
 
 function NavigationDrawer({ isCompact, isScrolled, setActiveModal }: NavigationDrawerProps) {
-  const { view, navigate } = useDrawerNavigation();
-  const isOpen = view !== null;
-  const mobileCategory = view === 'root' ? null : view;
+  const { panel, navigate, openRoute } = useDrawerNavigation();
+  const { open: isOpen, category: mobileCategory } = panel;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const backButtonRef = useRef<HTMLButtonElement>(null);
@@ -159,16 +186,19 @@ function NavigationDrawer({ isCompact, isScrolled, setActiveModal }: NavigationD
 
   useLayoutEffect(() => {
     if (!isOpen) return;
+    // Keep third-party startup outside opening, closing and back gestures.
+    window.dispatchEvent(new CustomEvent('admission-menu-change', { detail: true }));
     const trigger = triggerRef.current;
     return () => {
       selectedButton.current = null;
+      window.dispatchEvent(new CustomEvent('admission-menu-change', { detail: false }));
       trigger?.focus({ preventScroll: true });
     };
   }, [isOpen]);
 
   const runAction = (action: MenuAction) => {
     if (action.type === 'route') {
-      window.location.href = withBasePath(action.href);
+      openRoute(action.href);
     } else if (action.type === 'external') {
       window.open(action.href, '_blank', 'noreferrer');
     } else if (action.id === 'rating') {
@@ -204,21 +234,22 @@ function NavigationDrawer({ isCompact, isScrolled, setActiveModal }: NavigationD
       onClick={() => navigate('root')}
       aria-haspopup="dialog"
       aria-expanded={isOpen}
-      aria-controls={isOpen ? 'main-navigation-drawer' : undefined}
+      aria-controls="main-navigation-drawer"
       aria-label="開啟全站選單"
-      className={`bg-sky-200 flex touch-manipulation items-center justify-center border-slate-900 transition hover:bg-sky-300 active:translate-y-1 active:shadow-none ${isScrolled ? 'w-10 h-10 rounded-xl border-2 shadow-[2px_2px_0px_0px_rgba(15,23,42,1)]' : 'w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl border-2 sm:border-3 shadow-[3px_3px_0px_0px_rgba(15,23,42,1)]'}`}
+      className={`bg-sky-200 flex touch-manipulation items-center justify-center border-slate-900 transition-colors hover:bg-sky-300 active:bg-sky-300 ${isScrolled ? 'w-10 h-10 rounded-xl border-2 shadow-[2px_2px_0px_0px_rgba(15,23,42,1)]' : 'w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl border-2 sm:border-3 shadow-[3px_3px_0px_0px_rgba(15,23,42,1)]'}`}
     >
       <Menu className={`text-slate-900 ${isScrolled ? 'w-5 h-5' : 'w-6 h-6 sm:w-7 sm:h-7'}`} />
     </button>
-    {isOpen && createPortal(
+    {createPortal(
       <div
         id="main-navigation-drawer"
         role="dialog"
-        aria-modal="true"
+        inert={!isOpen}
+        aria-modal={isOpen || undefined}
         aria-labelledby="main-navigation-title"
         aria-describedby="main-navigation-description"
         onKeyDown={handleDrawerKeyDown}
-        className="navigation-drawer-panel fixed inset-0 z-[110] flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-900"
+        className="navigation-drawer-panel fixed inset-0 z-[110] flex w-full flex-col overflow-hidden bg-slate-900"
       >
         <div className="navigation-drawer-toolbar flex shrink-0 items-center gap-3 bg-slate-900 px-3 py-4">
           <h2 id="main-navigation-title" className="sr-only">主選單</h2>

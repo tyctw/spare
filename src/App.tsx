@@ -335,6 +335,9 @@ function HistoricalScoresModal({
 }
 
 export default function App() {
+  const [animateForm] = useState(() =>
+    window.matchMedia("(min-width: 1024px) and (prefers-reduced-motion: no-preference)").matches,
+  );
   const [formData, setFormData] = useState({
     invitationCode: "",
     region: "",
@@ -855,7 +858,7 @@ export default function App() {
           <div className="home-form-sidebar lg:col-span-4 space-y-4">
             {/* Card: Auth */}
             <motion.section
-              initial={{ opacity: 0, x: -20 }}
+              initial={animateForm ? { opacity: 0, x: -20 } : false}
               animate={{ opacity: 1, x: 0 }}
               className="home-auth-panel relative p-6 bg-[#fffbea] border-[3px] border-slate-900 rounded-3xl shadow-[4px_4px_0px_0px_rgba(15,23,42,1)] flex flex-col overflow-hidden"
             >
@@ -928,7 +931,7 @@ export default function App() {
 
             {/* Card: Profile Identity */}
             <motion.section
-              initial={{ opacity: 0, x: -20 }}
+              initial={animateForm ? { opacity: 0, x: -20 } : false}
               animate={{ opacity: 1, x: 0 }}
               transition={{ delay: 0.1 }}
               className="home-profile-panel p-6 bg-emerald-50 border-[3px] border-slate-900 rounded-3xl shadow-[4px_4px_0px_0px_rgba(15,23,42,1)] space-y-6 relative overflow-hidden"
@@ -1088,7 +1091,7 @@ export default function App() {
           <div className="home-form-primary lg:col-span-8 flex flex-col gap-4">
             {/* Region Select Button */}
             <motion.section
-              initial={{ opacity: 0, y: 20 }}
+              initial={animateForm ? { opacity: 0, y: 20 } : false}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2 }}
               className="home-region-panel p-6 bg-white border-[1.5px] border-slate-900 rounded-3xl shadow-[5px_5px_0px_0px_rgba(15,23,42,1)]"
@@ -1149,6 +1152,7 @@ export default function App() {
             </motion.section>
 
             <ExamScores
+              animateForm={animateForm}
               region={formData.region}
               scoresRef={scoresRef}
               settersRef={scoreSettersRef}

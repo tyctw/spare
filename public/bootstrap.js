@@ -74,6 +74,6 @@
     servicesStarted = true;
     Promise.resolve(window.__lineLoginExchangePromise).catch(function () { return false; }).then(startThirdPartyServices);
   }
+  // main.tsx owns the fallback timer so an open menu can defer it.
   window.addEventListener('admission-third-party-ready', startWhenAllowed, { once: true });
-  window.setTimeout(startWhenAllowed, 5000);
 }());

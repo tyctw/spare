@@ -1,20 +1,39 @@
-/* Let the browser handle inertia and scroll boundaries without waiting for JS. */
+/* Keep layout and scroll handling inside the fixed sheet. Closing makes the
+   entire panel inert immediately, including during an interrupted transition. */
 .navigation-drawer-panel {
+  contain: layout paint;
   overscroll-behavior: none;
   touch-action: pan-y pinch-zoom;
+}
+
+.navigation-drawer-panel[inert] {
+  visibility: hidden;
+  pointer-events: none;
+  opacity: 0;
 }
 
 .navigation-drawer-toolbar {
   touch-action: pinch-zoom;
 }
 
+.navigation-drawer-panel button,
+.navigation-drawer-panel a {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Global reduced-motion styles give every element a tiny transition.
+   Inherited visibility must change immediately for focus and Escape to work. */
+@media (prefers-reduced-motion: reduce) {
+  .navigation-drawer-panel,
+  .navigation-drawer-panel * { transition: none !important; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .navigation-drawer-panel {
-    animation: drawer-enter 90ms ease-out;
+    transition: opacity 110ms ease-out, visibility 0s;
   }
-
-  @keyframes drawer-enter {
-    from { opacity: .94; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
+  .navigation-drawer-panel[inert] {
+    transition: opacity 90ms ease-out, visibility 0s 90ms;
   }
 }
