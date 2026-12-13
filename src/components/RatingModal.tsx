@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Send, Sparkles, Star, X } from 'lucide-react';
-import { callBackend } from '../lib/api';
+import { callBackend, isBackendError } from '../lib/api';
 
 interface RatingModalProps { isOpen: boolean; onClose: () => void; }
 
@@ -42,7 +42,9 @@ export default function RatingModal({ isOpen, onClose }: RatingModalProps) {
       window.setTimeout(closeAndReset, 2200);
     } catch (submissionError) {
       console.error(submissionError);
-      setError('評分傳送失敗，請檢查網路連線後再試一次。');
+      setError(isBackendError(submissionError) && submissionError.status === 429
+        ? '評分送出次數已達上限，請等到下一個整點後再試。'
+        : '評分傳送失敗，請稍後再試。');
       setSubmitting(false);
     }
   };
