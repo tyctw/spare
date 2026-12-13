@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Crown, Lightbulb, Loader2, LockKeyhole, TrendingUp } from 'lucide-react';
 import { callBackend } from '../lib/api';
-import { getMembershipStatus } from '../lib/membership';
+import { getInitialMembershipStatus } from '../lib/membership';
 import { withBasePath } from '../lib/routes';
 
 type SchoolChange = { name: string; district?: string | null; type?: string | null; group?: string | null; zone: string };
@@ -24,7 +24,7 @@ export default function ScoreChangeInsight({ scores, region, vocationalGroups }:
 
   useEffect(() => {
     let current = true;
-    getMembershipStatus().then((status) => current && setMember(status.active)).catch(() => current && setMember(false));
+    getInitialMembershipStatus().then((status) => current && setMember(status.active)).catch(() => current && setMember(false));
     return () => { current = false; };
   }, []);
 

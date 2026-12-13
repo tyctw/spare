@@ -4,21 +4,22 @@ import {
   X, Building2, Check, Cpu, Landmark, MapPin, MapPinned, Mountain,
   ShipWheel, Sunrise, Sun, TreePine, Waves, Wheat,
 } from 'lucide-react';
+import { REGIONS } from '../lib/regions';
 
-export const ALL_REGIONS = [
-  { id: 'taipei', name: '基北區', desc: '臺北市、新北市、基隆市', icon: Building2, active: true, tone: 'north' },
-  { id: 'taoyuan', name: '桃連區', desc: '桃園市、連江縣', icon: MapPinned, active: true, tone: 'north' },
-  { id: 'hsinchu', name: '竹苗區', desc: '新竹縣市、苗栗縣', icon: Cpu, active: true, tone: 'north' },
-  { id: 'central', name: '中投區', desc: '臺中市、南投縣', icon: Mountain, active: true, tone: 'central' },
-  { id: 'changhua', name: '彰化區', desc: '彰化縣', icon: Wheat, active: true, tone: 'central' },
-  { id: 'tainan', name: '臺南區', desc: '臺南市', icon: Landmark, active: true, tone: 'south' },
-  { id: 'kaohsiung', name: '高雄區', desc: '高雄市', icon: ShipWheel, active: true, tone: 'south' },
-  { id: 'yunlin', name: '雲林區', desc: '雲林縣', icon: Wheat, active: false, tone: 'central' },
-  { id: 'chiayi', name: '嘉義區', desc: '嘉義縣市', icon: TreePine, active: true, tone: 'south' },
-  { id: 'pingtung', name: '屏東區', desc: '屏東縣', icon: Sun, active: false, tone: 'south' },
-  { id: 'yilan', name: '宜蘭區', desc: '宜蘭縣', icon: Waves, active: false, tone: 'east' },
-  { id: 'taitung', name: '臺東區', desc: '臺東縣', icon: Sunrise, active: false, tone: 'east' },
-];
+const regionIcons = {
+  taipei: Building2,
+  taoyuan: MapPinned,
+  hsinchu: Cpu,
+  central: Mountain,
+  changhua: Wheat,
+  tainan: Landmark,
+  kaohsiung: ShipWheel,
+  yunlin: Wheat,
+  chiayi: TreePine,
+  pingtung: Sun,
+  yilan: Waves,
+  taitung: Sunrise,
+};
 
 const toneClasses: Record<string, { icon: string; selected: string; wash: string; dot: string }> = {
   north: { icon: 'bg-sky-500 text-white', selected: 'border-slate-900 bg-sky-50 shadow-[5px_5px_0_#0f172a] ring-2 ring-sky-300', wash: 'from-sky-200 to-sky-100', dot: 'bg-sky-500' },
@@ -38,9 +39,9 @@ export default function RegionModal({ isOpen, onClose, selectedRegion, onSelect 
   const closeButtonRef = React.useRef<HTMLButtonElement>(null);
   const dialogRef = React.useRef<HTMLDivElement>(null);
   const previousFocusRef = React.useRef<HTMLElement | null>(null);
-  const availableRegions = ALL_REGIONS.filter((region) => region.active);
-  const upcomingRegions = ALL_REGIONS.filter((region) => !region.active);
-  const selectedRegionName = ALL_REGIONS.find((region) => region.id === selectedRegion)?.name;
+  const availableRegions = REGIONS.filter((region) => region.active);
+  const upcomingRegions = REGIONS.filter((region) => !region.active);
+  const selectedRegionName = REGIONS.find((region) => region.id === selectedRegion)?.name;
 
   React.useEffect(() => {
     if (!isOpen) return undefined;
@@ -109,7 +110,7 @@ export default function RegionModal({ isOpen, onClose, selectedRegion, onSelect 
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {availableRegions.map((region) => {
                   const isSelected = selectedRegion === region.id;
-                  const RegionIcon = region.icon;
+                  const RegionIcon = regionIcons[region.id];
                   const tone = toneClasses[region.tone];
                   return (
                     <button

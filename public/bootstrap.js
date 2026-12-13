@@ -1,4 +1,14 @@
 (function () {
+  document.getElementById('page-loading')?.removeAttribute('hidden');
+
+  // Keep the optional font stylesheet off the critical rendering path.
+  const fonts = document.getElementById('site-fonts');
+  if (fonts) {
+    const enableFonts = () => { fonts.media = 'all'; };
+    if (fonts.sheet) enableFonts();
+    else fonts.addEventListener('load', enableFonts, { once: true });
+  }
+
   // Membership is determined only by the verified server response. Never use
   // localStorage, URL values, or other browser-controlled values as an ad-free
   // entitlement signal.

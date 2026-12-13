@@ -19,6 +19,7 @@ import { startLineLogin } from '../lib/lineLogin';
 import {
   clearLineSessionToken,
   consumeLineLoginCodeFromFragment,
+  getInitialMembershipStatus,
   getMembershipStatus,
   type MembershipStatus,
   type MembershipPlan,
@@ -102,14 +103,14 @@ export default function MembershipAccountPage() {
     };
   }, [deleteDialogOpen]);
 
-  const refresh = async () => {
+  const refresh = async (loadStatus = getMembershipStatus) => {
     setErrorMessage('');
     // Run all three requests in parallel; each has its own fallback so a
     // single slow or failed call cannot prevent the whole page from rendering.
     const [line, status, history] = await Promise.all([
       callBackend<{ loggedIn: boolean; name?: string }>({ action: 'getLineLoginSession' })
         .catch(() => ({ loggedIn: false as const })),
-      getMembershipStatus()
+      loadStatus()
         .catch(() => ({ active: false as const })),
       callBackend<{ purchases: MembershipPurchase[] }>({ action: 'getMembershipPurchaseHistory' })
         .catch(() => ({ purchases: [] as MembershipPurchase[] })),
@@ -131,7 +132,7 @@ export default function MembershipAccountPage() {
           setState('error');
           return;
         }
-        await refresh();
+        await refresh(getInitialMembershipStatus);
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
         setErrorMessage(msg || '');

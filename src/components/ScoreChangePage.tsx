@@ -5,7 +5,7 @@ import {
   Crown, Lightbulb, Loader2, LockKeyhole, RotateCcw, TrendingUp,
 } from 'lucide-react';
 import { callBackend } from '../lib/api';
-import { getMembershipStatus } from '../lib/membership';
+import { getInitialMembershipStatus } from '../lib/membership';
 import { withBasePath } from '../lib/routes';
 
 const RESULTS_STORAGE_KEY = 'tw-admission-analysis-results';
@@ -48,7 +48,7 @@ export default function ScoreChangePage() {
 
   useEffect(() => {
     let current = true;
-    getMembershipStatus()
+    getInitialMembershipStatus()
       .then((status) => { if (current) setMember(status.active); })
       .catch(() => { if (current) setMember(false); });
     return () => { current = false; };

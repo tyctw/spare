@@ -216,6 +216,71 @@ const normalizeCounty = (county = '') => county.trim().replace(/台/g, '臺');
 
 const getRegionCountyText = (regionId: string) => (REGION_COUNTIES[regionId] || []).join('、');
 
+const SCHOOL_BATCH_SIZE = 36;
+
+function VolunteerSchoolGrid({ schools, selectedChoices, addChoice }: {
+  schools: SchoolItem[];
+  selectedChoices: SchoolItem[];
+  addChoice: (school: SchoolItem) => void;
+}) {
+  const [visibleCount, setVisibleCount] = useState(SCHOOL_BATCH_SIZE);
+  const more = useRef<HTMLButtonElement>(null);
+  const hasMore = visibleCount < schools.length;
+
+  useEffect(() => {
+    const button = more.current;
+    if (!button || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisibleCount((count) => count + SCHOOL_BATCH_SIZE);
+    }, { root: button.closest('.mock-volunteer-results'), rootMargin: '480px 0px' });
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [hasMore]);
+
+  return <>
+    <div className="mock-volunteer-result-grid">
+      {schools.slice(0, visibleCount).map((school, index) => {
+        const isSelected = selectedChoices.some((choice) => isSameVolunteerOption(choice, school));
+        return (
+          <article key={`${school.code}-${school.deptCode}-${index}`} className={`mock-volunteer-school-card ${isSelected ? 'mock-volunteer-school-card--selected' : ''}`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="mock-volunteer-school-tags">
+                  {school.county && <span>{school.county}</span>}
+                  {school.levelInfo && <span>{school.levelInfo}</span>}
+                </div>
+                <h3 className="mock-volunteer-school-name">{school.name}</h3>
+                <p className="mock-volunteer-school-dept">
+                  <Building2 className="h-4 w-4 shrink-0" />
+                  <span className="line-clamp-1">{school.deptName}{school.shift ? ` (${school.shift})` : ''}</span>
+                </p>
+                {school.groupName && <div className="mock-volunteer-school-group">{school.groupName}</div>}
+              </div>
+              <button
+                onClick={() => addChoice(school)}
+                className={`mock-volunteer-add-button ${isSelected ? 'mock-volunteer-add-button--selected' : ''}`}
+                aria-label={isSelected ? `從志願清單移除：${school.name} ${school.deptName}` : `加入志願：${school.name} ${school.deptName}`}
+              >
+                {isSelected ? <><Trash2 className="h-4 w-4" />移除</> : <><Plus className="h-4 w-4" />加入</>}
+              </button>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+    {hasMore && (
+      <button
+        type="button"
+        ref={more}
+        className="mt-3 w-full rounded-xl border-2 border-slate-300 bg-white p-3 font-bold text-indigo-700"
+        onClick={() => setVisibleCount((count) => count + SCHOOL_BATCH_SIZE)}
+      >
+        顯示更多校科（已顯示 {visibleCount} / {schools.length} 筆）
+      </button>
+    )}
+  </>;
+}
+
 export default function MockVolunteerPage() {
   const [region, setRegion] = useState(MOCK_VOLUNTEER_REGIONS[0].id);
   const [schools, setSchools] = useState<SchoolItem[]>([]);
@@ -223,7 +288,7 @@ export default function MockVolunteerPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterCounty, setFilterCounty] = useState('all');
+  const [filterCounty, setFilterCounty] = useState('region');
   const [filterType, setFilterType] = useState('all');
   const [filterGroup, setFilterGroup] = useState('all');
   const [filterDepartment, setFilterDepartment] = useState('all');
@@ -336,9 +401,8 @@ export default function MockVolunteerPage() {
   const filterOptions = useMemo(() => {
     type FilterName = 'county' | 'type' | 'group' | 'department';
     const matchesOtherFilters = (school: SchoolItem, omit: FilterName) => {
-      const normalizedCounty = normalizeCounty(school.county);
       if (omit !== 'county') {
-        if (filterCounty === 'region' && activeRegionCounties.length > 0 && !activeRegionCounties.includes(normalizedCounty)) return false;
+        if (filterCounty === 'region' && activeRegionCounties.length > 0 && !activeRegionCounties.includes(normalizeCounty(school.county))) return false;
         if (filterCounty !== 'all' && filterCounty !== 'region' && school.county !== filterCounty) return false;
       }
       if (omit !== 'type' && filterType !== 'all' && school.levelInfo !== filterType) return false;
@@ -360,8 +424,7 @@ export default function MockVolunteerPage() {
   const filteredSchools = useMemo(() => {
     const keyword = searchQuery.trim();
     return schools.filter((school) => {
-      const normalizedCounty = normalizeCounty(school.county);
-      if (filterCounty === 'region' && activeRegionCounties.length > 0 && !activeRegionCounties.includes(normalizedCounty)) {
+      if (filterCounty === 'region' && activeRegionCounties.length > 0 && !activeRegionCounties.includes(normalizeCounty(school.county))) {
         return false;
       }
       if (filterCounty !== 'all' && filterCounty !== 'region' && school.county !== filterCounty) return false;
@@ -389,12 +452,11 @@ export default function MockVolunteerPage() {
       return;
     }
 
-    const selectedRegionCounties = REGION_COUNTIES[region] || [];
     const schoolCounty = normalizeCounty(school.county);
     const isCrossRegion =
-      selectedRegionCounties.length > 0 &&
+      activeRegionCounties.length > 0 &&
       Boolean(schoolCounty) &&
-      !selectedRegionCounties.map(normalizeCounty).includes(schoolCounty);
+      !activeRegionCounties.includes(schoolCounty);
 
     if (isCrossRegion) {
       setCrossRegionChoice(school);
@@ -665,7 +727,10 @@ export default function MockVolunteerPage() {
               </div>
             </div>
 
-            <div className="mock-volunteer-results custom-scrollbar">
+            <div
+              className="mock-volunteer-results custom-scrollbar"
+              key={JSON.stringify([region, filterCounty, filterType, filterGroup, filterDepartment, searchQuery])}
+            >
               {isLoading ? (
                 <div className="flex min-h-[420px] flex-col items-center justify-center gap-3 text-slate-500">
                   <Loader2 className="h-9 w-9 animate-spin text-sky-500" />
@@ -682,36 +747,7 @@ export default function MockVolunteerPage() {
                   <div className="font-black">沒有符合條件的校科</div>
                 </div>
               ) : (
-                <div className="mock-volunteer-result-grid">
-                  {filteredSchools.map((school, index) => {
-                    const isSelected = selectedChoices.some((choice) => isSameVolunteerOption(choice, school));
-                    return (
-                      <article key={`${school.code}-${school.deptCode}-${index}`} className={`mock-volunteer-school-card ${isSelected ? 'mock-volunteer-school-card--selected' : ''}`}>
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="mock-volunteer-school-tags">
-                              {school.county && <span>{school.county}</span>}
-                              {school.levelInfo && <span>{school.levelInfo}</span>}
-                            </div>
-                            <h3 className="mock-volunteer-school-name">{school.name}</h3>
-                            <p className="mock-volunteer-school-dept">
-                              <Building2 className="h-4 w-4 shrink-0" />
-                              <span className="line-clamp-1">{school.deptName}{school.shift ? ` (${school.shift})` : ''}</span>
-                            </p>
-                            {school.groupName && <div className="mock-volunteer-school-group">{school.groupName}</div>}
-                          </div>
-                          <button
-                            onClick={() => addChoice(school)}
-                            className={`mock-volunteer-add-button ${isSelected ? 'mock-volunteer-add-button--selected' : ''}`}
-                            aria-label={isSelected ? `從志願清單移除：${school.name} ${school.deptName}` : `加入志願：${school.name} ${school.deptName}`}
-                          >
-                            {isSelected ? <><Trash2 className="h-4 w-4" />移除</> : <><Plus className="h-4 w-4" />加入</>}
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
+                <VolunteerSchoolGrid schools={filteredSchools} selectedChoices={selectedChoices} addChoice={addChoice} />
               )}
             </div>
           </section>

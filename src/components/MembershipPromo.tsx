@@ -1,29 +1,8 @@
-import { memo, useEffect, useState } from 'react';
+import { memo } from 'react';
 import { ArrowRight, Check, Crown } from 'lucide-react';
-import { MEMBERSHIP_STATUS_EVENT, type MembershipStatus } from '../lib/membership';
 import { withBasePath } from '../lib/routes';
 
 function MembershipPromo() {
-  const [hasActiveMembership, setHasActiveMembership] = useState(false);
-
-  useEffect(() => {
-    let isMounted = true;
-    const applyStatus = (status: MembershipStatus) => {
-      if (isMounted) setHasActiveMembership(status.active);
-    };
-    const handleMembershipStatus = (event: Event) => {
-      applyStatus((event as CustomEvent<MembershipStatus>).detail);
-    };
-
-    window.addEventListener(MEMBERSHIP_STATUS_EVENT, handleMembershipStatus);
-    return () => {
-      isMounted = false;
-      window.removeEventListener(MEMBERSHIP_STATUS_EVENT, handleMembershipStatus);
-    };
-  }, []);
-
-  if (hasActiveMembership) return null;
-
   return (
     <section aria-labelledby="membership-promo-title" className="home-membership-promo">
       <div className="home-promo-copy">

@@ -2,7 +2,8 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import {defineConfig, loadEnv, normalizePath} from 'vite';
+import type { OutputBundle, OutputChunk } from 'rollup';
 import { AREA_DATA } from './src/lib/areaData';
 import { pageMetadata, SCORING_RULES_META } from './src/lib/seoMetadata';
 import { departments } from './src/lib/vocationalDepartments';
@@ -199,11 +200,73 @@ function staticRouteHtml(indexHtml: string, route: string) {
     .replace(/(<meta name="googlebot" content=")[^"]*("\s*\/?>)/, `$1${robots}$2`);
 }
 
+// Start the first view's imports alongside the entry script. Never follow
+// dynamicImports here: those include dialogs, exporters and unrelated pages.
+const base = '/spare/';
+const pageModules: Record<string, string> = {
+  '': 'App',
+  search: 'components/SearchPage',
+  'mock-volunteer': 'components/MockVolunteerPage',
+  results: 'components/ResultsPage',
+  compare: 'components/ComparisonPage',
+  'score-change': 'components/ScoreChangePage',
+  'score-records': 'components/ScoreRecordsPage',
+  holland: 'components/HollandPage',
+  'important-dates': 'components/ImportantDatesPage',
+  'historical-stats': 'components/HistoricalStatsPage',
+  membership: 'components/MembershipPage',
+  'membership/success': 'components/MembershipPage',
+  'membership/account': 'components/MembershipAccountPage',
+  support: 'components/SupportPage',
+  news: 'components/LatestNewsPage',
+  departments: 'components/VocationalDepartmentsPage',
+  'vocational-compare': 'components/VocationalComparePage',
+  'vocational-encyclopedia': 'components/VocationalEncyclopediaPage',
+};
+
+function preloadPage(html: string, route: string, bundle: OutputBundle) {
+  const page = route.startsWith('news/') ? 'components/NewsArticlePage'
+    : route.startsWith('departments/') ? 'components/VocationalDepartmentDetailPage'
+    : route.startsWith('area/') ? 'components/AreaPage'
+    : route.startsWith('scoring-rules/') ? 'components/RegionScoringRulesPage'
+    : pageModules[route];
+  if (!page) return html;
+  const id = normalizePath(path.resolve(__dirname, 'src', page + '.tsx'));
+  const entry = Object.values(bundle).find((item): item is OutputChunk =>
+    item.type === 'chunk' && id in item.modules);
+  if (!entry) throw new Error('Missing route module: ' + page);
+
+  const links = new Set<string>();
+  const visited = new Set<string>();
+  function preload(chunk: OutputChunk) {
+    const url = base + chunk.fileName;
+    if (visited.has(url) || html.includes('"' + url + '"')) return;
+    visited.add(url);
+    links.add(`<link rel="modulepreload" crossorigin href="${url}" />`);
+    for (const css of chunk.viteMetadata?.importedCss ?? []) {
+      links.add(`<link rel="preload" as="style" crossorigin href="${base}${css}" />`);
+    }
+    for (const name of chunk.imports) {
+      const dependency = bundle[name];
+      if (dependency?.type === 'chunk') preload(dependency);
+    }
+  }
+  if (route === '') {
+    links.add(`<link rel="preload" as="image" type="image/avif" fetchpriority="high" media="(max-width: 900px)" href="${base}images/hero/hero-mobile.avif" />`);
+    links.add(`<link rel="preload" as="image" type="image/avif" fetchpriority="high" media="(width > 900px)" href="${base}images/hero/hero-desktop.avif" />`);
+  }
+  if (route === 'search' || route === 'mock-volunteer') {
+    links.add(`<link rel="preload" as="fetch" crossorigin href="${base}data/volunteer_schools.json" />`);
+  }
+  preload(entry);
+  return html.replace('</head>', [...links, '</head>'].join('\n    '));
+}
+
 const staticRouteEntries = () => ({
   name: 'static-route-entries',
   // `closeBundle` can run before Vite has written the client output in CI.
   // Generate route entries only after the output directory is available.
-  writeBundle(outputOptions: { dir?: string }) {
+  writeBundle(outputOptions: { dir?: string }, bundle: OutputBundle) {
     const outputDir = outputOptions.dir || path.resolve(__dirname, 'dist');
     const indexFile = path.join(outputDir, 'index.html');
 
@@ -212,10 +275,11 @@ const staticRouteEntries = () => ({
     }
 
     const indexHtml = fs.readFileSync(indexFile, 'utf8');
+    fs.writeFileSync(indexFile, preloadPage(indexHtml, '', bundle));
     for (const route of seoRoutes) {
       const routeDir = path.join(outputDir, route);
       fs.mkdirSync(routeDir, { recursive: true });
-      fs.writeFileSync(path.join(routeDir, 'index.html'), staticRouteHtml(indexHtml, route));
+      fs.writeFileSync(path.join(routeDir, 'index.html'), preloadPage(staticRouteHtml(indexHtml, route), route, bundle));
     }
   },
 });
@@ -227,7 +291,17 @@ export default defineConfig(({mode}) => {
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },
-    base: '/spare/',
+    base,
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('/node_modules/lucide-react/')) return 'icons';
+            if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-vendor';
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CheckCircle2, ChevronRight, Compass, GraduationCap, Search, Sparkles } from 'lucide-react';
 import { withBasePath } from '../lib/routes';
-import { departmentPath, departmentCategories, type Department } from '../lib/vocationalDepartments';
+import { departmentPath, departmentCategories, getDepartmentFromPath } from '../lib/vocationalDepartments';
+import RelatedReading from './RelatedReading';
 import { departmentProfiles } from '../lib/departmentProfiles';
 import { departmentDeepDives } from '../lib/departmentDeepDives';
 import { groups } from '../lib/vocationalGroups';
@@ -8,7 +9,8 @@ import MobileContentsNav from './MobileContentsNav';
 import PageTopbar from './PageTopbar';
 import './vocational-departments-page.css';
 
-export default function VocationalDepartmentDetailPage({ department }: { department?: Department }) {
+export default function VocationalDepartmentDetailPage({ segment }: { segment: string }) {
+  const department = getDepartmentFromPath(segment);
   if (!department) return <main className="departments-page"><div className="departments-shell departments-not-found"><BookOpen size={38} /><h1>找不到這個科別</h1><p>科別名稱可能已調整，請回總覽重新查找。</p><a href={withBasePath('/departments')}>返回科別總覽<ArrowRight size={17} /></a></div></main>;
 
   const group = groups.find((item) => item.id === department.group);
@@ -26,7 +28,7 @@ export default function VocationalDepartmentDetailPage({ department }: { departm
     pathway: `可從${department.name}的課程與實作出發，探索相關升學和產業方向。`,
   };
 
-  return <main className="departments-page department-detail-page"><div className="departments-shell">
+  return <><main className="departments-page department-detail-page"><div className="departments-shell">
     <PageTopbar title={`${department.group} · ${department.name}`} parent={{ label: '科別總覽', href: '/departments' }} />
     <header className="department-detail-hero"><div><p className="departments-eyebrow"><BookOpen size={17} />{department.category} · {department.group}</p><h1>{department.name}</h1><p className="department-detail-lead">{department.intro}</p><div className="department-detail-actions"><a href={searchHref} className="department-detail-primary">查詢開設學校<ArrowUpRight size={17} /></a><a href={withBasePath('/departments')} className="department-detail-secondary">瀏覽全部科別<ArrowRight size={17} /></a></div></div><div className="department-detail-hero-note"><span>先抓住重點</span><strong>{department.practice}</strong><p>同名科別在不同學校，實際課程與設備仍可能不同。</p></div></header>
 
@@ -47,5 +49,6 @@ export default function VocationalDepartmentDetailPage({ department }: { departm
 
     {siblings.length > 0 && <section className="department-detail-related"><div className="departments-section-heading"><div><span>KEEP EXPLORING</span><h2>同群也可以看看</h2></div><a href={withBasePath('/departments')}>所有科別<ArrowRight size={16} /></a></div><div>{siblings.map((item) => <a key={item.name} href={withBasePath(departmentPath(item.name))}><strong>{item.name}</strong><span>{item.intro}</span><ArrowRight size={17} /></a>)}</div></section>}
     <p className="departments-source">本頁依科別名稱與{department.group}共同方向整理，供初步探索。實際招生、課程、設備、實習與資格，請以當年度官方簡章和目標學校公告為準。可參考<a href="https://career.ntnu.edu.tw/career/map.html" target="_blank" rel="noreferrer">國立臺灣師範大學生涯資訊系統</a>與<a href="https://stv.naer.edu.tw/teaching/course_outline.jsp?lvtype=B" target="_blank" rel="noreferrer">國家教育研究院課程綱要</a>。</p>
-  </div></main>;
+  </div></main>
+  <RelatedReading path={departmentPath(department.name)} /></>;
 }

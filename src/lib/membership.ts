@@ -10,6 +10,7 @@ export const membershipPlanNames: Record<MembershipPlan, string> = {
 
 let lineLoginExchangePromise: Promise<boolean> | null = null;
 let membershipStatusRequest: Promise<MembershipStatus> | null = null;
+let initialStatus: Promise<MembershipStatus> | null = null;
 
 export type MembershipStatus = {
   active: boolean;
@@ -26,6 +27,8 @@ function publishMembershipStatus(status: MembershipStatus) {
 }
 
 export function clearLineSessionToken() {
+  initialStatus = null;
+  membershipStatusRequest = null;
   lineLoginExchangePromise = null;
   window.__lineLoginExchangePromise = undefined;
   window.__lineLoginError = undefined;
@@ -87,32 +90,50 @@ export function consumeLineLoginCodeFromFragment(): Promise<boolean> {
   return lineLoginExchangePromise;
 }
 
-export async function getMembershipStatus(): Promise<MembershipStatus> {
-  if (!membershipStatusRequest) {
-    membershipStatusRequest = callBackend<MembershipStatus>(
-      { action: 'getMembershipStatus' },
-      { timeoutMs: 6_000 },
-    );
-  }
+// Manual refresh, payment polling and protected actions always request live data.
+export function getMembershipStatus() {
+  initialStatus = null;
+  return requestStatus();
+}
 
-  const request = membershipStatusRequest;
-  try {
-    const status = await request;
+function requestStatus(): Promise<MembershipStatus> {
+  if (membershipStatusRequest) return membershipStatusRequest;
+  const request = callBackend<MembershipStatus>(
+    { action: 'getMembershipStatus' },
+    { timeoutMs: 6_000 },
+  ).then((status) => {
+    if (membershipStatusRequest !== request) return { active: false };
     if (status.active) window.disableAdmissionAds?.();
     publishMembershipStatus(status);
     return status;
-  } finally {
+  }).finally(() => {
     if (membershipStatusRequest === request) membershipStatusRequest = null;
-  }
+  });
+  membershipStatusRequest = request;
+  return request;
+}
+
+// The initial page and delayed ad loader can start several seconds apart.
+// Share just this page's startup check, including the LINE login exchange.
+export function getInitialMembershipStatus() {
+  if (initialStatus) return initialStatus;
+  const request = (async () => {
+    const { initializeLiffLogin } = await import('./liff');
+    await initializeLiffLogin();
+    await consumeLineLoginCodeFromFragment();
+    return requestStatus();
+  })();
+  initialStatus = request;
+  const release = () => {
+    if (initialStatus === request) initialStatus = null;
+  };
+  request.then(() => window.setTimeout(release, 8_000), release);
+  return request;
 }
 
 export async function initializeAdvertising() {
   try {
-    // Keep LIFF lazy so the ordinary browser login path does not load its SDK.
-    const { initializeLiffLogin } = await import('./liff');
-    await initializeLiffLogin();
-    await consumeLineLoginCodeFromFragment();
-    const membership = await getMembershipStatus();
+    const membership = await getInitialMembershipStatus();
     if (membership.active) return membership;
   } catch {
     // A temporary status-check failure must not accidentally grant an

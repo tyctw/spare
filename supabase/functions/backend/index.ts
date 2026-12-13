@@ -343,9 +343,10 @@ async function pruneExpiredLineLoginData() {
 }
 
 async function getLineLoginSession(token: unknown) {
-  await pruneExpiredLineLoginData();
   const sessionToken = String(token || '').trim();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionToken)) return null;
+  // Requests without a valid session cookie do not need two cleanup writes.
+  await pruneExpiredLineLoginData();
   const { data, error } = await supabase
     .from('line_login_sessions')
     .select('line_user_id, display_name, picture_url, expires_at')

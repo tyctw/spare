@@ -5,11 +5,12 @@ import { startLineLogin } from "../lib/lineLogin";
 import {
   clearLineSessionToken,
   consumeLineLoginCodeFromFragment,
+  getInitialMembershipStatus,
   getMembershipStatus,
   type MembershipStatus,
   membershipPlanNames,
 } from "../lib/membership";
-import { withBasePath } from "../lib/routes";
+import { getCurrentRoutePath, withBasePath } from "../lib/routes";
 import PageTopbar from './PageTopbar';
 import './membership-plans-page.css';
 
@@ -336,12 +337,13 @@ export default function MembershipPage() {
     planPointer.current.tracking = false;
   };
 
-  const refresh = async () => {
-    const line = await callBackend<{ loggedIn: boolean; name?: string }>({
-      action: "getLineLoginSession",
-    });
+  const refresh = async (loadStatus = getMembershipStatus) => {
+    const [line, status] = await Promise.all([
+      callBackend<{ loggedIn: boolean; name?: string }>({ action: "getLineLoginSession" }),
+      loadStatus(),
+    ]);
     setLineName(line.loggedIn ? line.name || "LINE 會員" : "");
-    setMembership(await getMembershipStatus());
+    setMembership(status);
   };
 
   useEffect(() => {
@@ -356,7 +358,7 @@ export default function MembershipPage() {
         } else if (consumed) {
           if (!cancelled) setNotice("LINE 登入成功，現在可以查看會員資格。");
         }
-        await refresh();
+        await refresh(getInitialMembershipStatus);
       } catch (error) {
         if (!cancelled) {
           setMembership({ active: false });
@@ -373,7 +375,7 @@ export default function MembershipPage() {
   // the server-to-server callback and the browser redirect race each other.
   // Poll until the membership turns active (or we exhaust retries) so the
   // user sees a "confirming payment…" state instead of a stale inactive view.
-  const isSuccessPage = window.location.pathname.endsWith('/membership/success');
+  const isSuccessPage = getCurrentRoutePath() === '/membership/success';
   useEffect(() => {
     const carousel = carouselRef.current;
     if (!carousel) return;

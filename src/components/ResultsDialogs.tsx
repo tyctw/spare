@@ -1,6 +1,6 @@
 import React from 'react';
 import { Award, Building2, Check, Database, Flame, History, List, MapPin, ShieldCheck, Sparkles, Target, X } from 'lucide-react';
-import { ALL_REGIONS } from './RegionModal';
+import { REGIONS } from '../lib/regions';
 import { formatSchoolOwnership } from '../lib/schoolDisplay';
 import { useModalHistory } from '../hooks/useModalHistory';
 import { getAdmissionComparison } from '../lib/admissionComparison';
@@ -494,7 +494,7 @@ export function SchoolDetailDialog({ school, regionName, onClose, onHistorical, 
   if (!isOpen) return null;
 
   const ownership = formatSchoolOwnership(school.ownership || 'public');
-  const schoolDistrictName = school.district || ALL_REGIONS.find((region) => region.id === school.region)?.name || school.region || regionName;
+  const schoolDistrictName = school.district || REGIONS.find((region) => region.id === school.region)?.name || school.region || regionName;
   const zoneLabel = school.zone === 'reach' ? '夢幻區' : school.zone === 'safe' ? '保守區' : '實際區';
   const zoneTone = school.zone === 'reach' ? 'border-rose-300 bg-rose-100 text-rose-800' : school.zone === 'safe' ? 'border-emerald-300 bg-emerald-100 text-emerald-800' : 'border-sky-300 bg-sky-100 text-sky-800';
   const analysisAccent = getAnalysisAccent(school.zone);

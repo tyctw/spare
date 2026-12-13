@@ -53,17 +53,21 @@ export default function SearchPage() {
   const types = useMemo(() => Array.from(new Set(schools.map((school) => school.levelInfo).filter(Boolean))).sort(), [schools]);
   const groups = useMemo(() => Array.from(new Set(schools.map((school) => school.groupName).filter(Boolean))).sort(), [schools]);
 
+  // Normalize once, keeping field boundaries so queries cannot span two fields.
+  const searchIndex = useMemo(() => schools.map((school) =>
+    [school.name, school.deptName, school.county, school.groupName, school.levelInfo, school.code, school.deptCode]
+      .join('\0').toLowerCase()
+  ), [schools]);
+
   const filteredSchools = useMemo(() => {
-    const keyword = query.trim().toLocaleLowerCase('zh-TW');
-    return schools.filter((school) => {
+    const keyword = query.trim().toLowerCase();
+    return schools.filter((school, index) => {
       if (county !== 'all' && school.county !== county) return false;
       if (type !== 'all' && school.levelInfo !== type) return false;
       if (group !== 'all' && school.groupName !== group) return false;
-      if (!keyword) return true;
-      return [school.name, school.deptName, school.county, school.groupName, school.levelInfo, school.code, school.deptCode]
-        .filter(Boolean).some((value) => value.toLocaleLowerCase('zh-TW').includes(keyword));
+      return !keyword || searchIndex[index].includes(keyword);
     });
-  }, [schools, query, county, type, group]);
+  }, [schools, searchIndex, query, county, type, group]);
 
   useEffect(() => { setVisibleCount(PAGE_SIZE); }, [query, county, type, group]);
   useEffect(() => {

@@ -48,6 +48,70 @@ test('database authentication rejects legacy, expired and revoked sessions even 
   }
 });
 
+test('anonymous requests skip LINE database cleanup and session lookup', async () => {
+  const code = backend.slice(backend.indexOf('async function getLineLoginSession('), backend.indexOf('const lineSessionCookieName'));
+  const context = vm.createContext({
+    pruneExpiredLineLoginData: () => assert.fail('unexpected cleanup'),
+    supabase: { from: () => assert.fail('unexpected session query') },
+  });
+  vm.runInContext(stripTypeScriptTypes(code), context);
+  for (const cookie of [undefined, '', 'invalid']) {
+    assert.equal(await context.getLineLoginSession(cookie), null);
+  }
+});
+
+function membershipClient(callBackend) {
+  const source = read('src/lib/membership.ts')
+    .replace(/^import .*;\r?\n/, '')
+    .replace(/\bexport /g, '')
+    .replace("await import('./liff')", '({ initializeLiffLogin: async () => false })');
+  const events = [];
+  const context = vm.createContext({
+    callBackend, URLSearchParams, CustomEvent,
+    localStorage: { removeItem() {} },
+    window: { location: { hash: '' }, dispatchEvent: event => events.push(event.detail.active), setTimeout() {} },
+  });
+  vm.runInContext(stripTypeScriptTypes(source), context);
+  return { context, events };
+}
+
+test('startup shares a verified status with ads, payment checks read fresh data, and logout invalidates it', async () => {
+  let calls = 0;
+  const { context, events } = membershipClient(async () => ({ active: ++calls === 2 }));
+  await context.getInitialMembershipStatus();
+  await context.initializeAdvertising();
+  assert.equal(calls, 1);
+  const [first, second] = await Promise.all([context.getMembershipStatus(), context.getMembershipStatus()]);
+  assert.equal(first.active, true);
+  assert.equal(second.active, true);
+  assert.equal(calls, 2);
+  await context.getInitialMembershipStatus();
+  context.clearLineSessionToken();
+  await context.getInitialMembershipStatus();
+  assert.equal(calls, 4);
+  assert.deepEqual(events, [false, true, false, false, false]);
+});
+
+test('failed startup can retry and an old status response cannot restore access after logout', async () => {
+  let resolveStatus;
+  let failed = false;
+  const { context, events } = membershipClient(async () => {
+    if (!failed) {
+      failed = true;
+      throw new Error('offline');
+    }
+    return { active: true };
+  });
+  await assert.rejects(context.getInitialMembershipStatus(), /offline/);
+  assert.equal((await context.getInitialMembershipStatus()).active, true);
+  context.callBackend = () => new Promise(resolve => { resolveStatus = resolve; });
+  const pending = context.getMembershipStatus();
+  context.clearLineSessionToken();
+  resolveStatus({ active: true });
+  assert.equal((await pending).active, false);
+  assert.deepEqual(events, [true, false]);
+});
+
 test('API uses credentials include and never sends a stored LINE token', async () => {
   let request;
   const source=read('src/lib/api.ts').replaceAll('import.meta.env.VITE_SUPABASE_URL',"'https://api.invalid'")

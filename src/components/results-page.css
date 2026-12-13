@@ -194,6 +194,12 @@
 .results-page .results-clear { border: 1px solid #c6d1e9; background: #fff; color: #304b8a; box-shadow: none; }
 .results-page .results-clear:hover { transform: none; border-color: #8fa3d0; background: #edf2fc; box-shadow: none; }
 
+@media screen {
+  .results-page .results-school-card {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 380px;
+  }
+}
 .results-page .results-cards { gap: 16px; padding-bottom: 0; }
 .results-page .results-school-card {
   gap: 15px;

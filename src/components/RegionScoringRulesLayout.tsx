@@ -1,6 +1,6 @@
 import PageTopbar from './PageTopbar';
 import { ArrowLeft, ArrowRight, BookOpenCheck, Calculator, ChevronDown, ExternalLink, FileText, MapPin, Scale } from 'lucide-react';
-import { ALL_REGIONS } from './RegionModal';
+import { REGIONS } from '../lib/regions';
 import { withBasePath } from '../lib/routes';
 import type { RegionRule } from './RegionScoringRulesPage';
 import './region-scoring-rules-page.css';
@@ -29,8 +29,8 @@ function NumberedList({ items }: { items: string[] }) {
 }
 
 export default function RegionScoringRulesLayout({ regionId, data }: { regionId: string; data: RegionRule }) {
-  const region = ALL_REGIONS.find((item) => item.id === regionId)!;
-  const regions = ALL_REGIONS.filter((item) => item.active);
+  const region = REGIONS.find((item) => item.id === regionId)!;
+  const regions = REGIONS.filter((item) => item.active);
 
   return <main className="scoring-page">
     <div className="scoring-shell">

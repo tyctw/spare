@@ -2,7 +2,7 @@ import { memo, useState, type ComponentType, type MutableRefObject } from 'react
 import { Activity, BookOpen, Calculator, ChevronRight, History, Languages, Map, PenTool, User } from 'lucide-react';
 import { motion } from 'motion/react';
 import { withBasePath } from '../../lib/routes';
-import { REGION_SCORING_DATA } from '../RegionScoringModal';
+import { REGION_SCORING_DATA } from '../../lib/regionScoringData';
 
 export type ScoreKey = 'chinese' | 'english' | 'math' | 'science' | 'social' | 'composition';
 export type ScoreValues = Record<ScoreKey, string>;

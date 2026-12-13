@@ -53,14 +53,12 @@ import {
   normalizeInvitationCode,
 } from "./lib/api";
 import {
+  getInitialMembershipStatus,
   getMembershipStatus,
   MEMBERSHIP_STATUS_EVENT,
   type MembershipStatus,
 } from "./lib/membership";
-import RegionModal, { ALL_REGIONS } from "./components/RegionModal";
-import RegionScoringModal, {
-  REGION_SCORING_DATA,
-} from "./components/RegionScoringModal";
+import { REGIONS } from "./lib/regions";
 // Layout Components
 import AppHeader from "./components/layout/AppHeader";
 import Footer from "./components/layout/Footer";
@@ -81,6 +79,8 @@ import {
 
 // Keep the analysis form and navigation in the first bundle. These dialogs are
 // fetched only when requested, so they do not delay the first meaningful paint.
+const RegionModal = React.lazy(() => import("./components/RegionModal"));
+const RegionScoringModal = React.lazy(() => import("./components/RegionScoringModal"));
 const QRCodeModal = React.lazy(() => import("./components/QRCodeModal"));
 const VocationalModal = React.lazy(
   () => import("./components/VocationalModal"),
@@ -378,7 +378,7 @@ export default function App() {
   >(null);
   const [isVocationalOpen, setIsVocationalOpen] = useState(false);
   const [isHollandTestOpen, setIsHollandTestOpen] = useState(false);
-  const [isRegionOpen, setIsRegionOpen] = useState(false);
+  const [isRegionOpen, setIsRegionOpen] = useState<boolean | null>(null);
   const [vocationalGroups, setVocationalGroups] = useState<string[]>(["all"]);
   const [historicalScoreSchool, setHistoricalScoreSchool] = useState<
     any | null
@@ -499,7 +499,7 @@ export default function App() {
     // Membership is rechecked immediately before a protected action. Defer the
     // passive homepage check so a slow network cannot compete with the LCP.
     const checkMembership = () => {
-      void getMembershipStatus()
+      void getInitialMembershipStatus()
         .then(applyMembershipStatus)
         .catch(() => applyMembershipStatus({ active: false }));
     };
@@ -732,7 +732,7 @@ export default function App() {
         return prev;
       }
       const regionName =
-        ALL_REGIONS.find((r) => r.id === readForm().region)?.name || "未知";
+        REGIONS.find((r) => r.id === readForm().region)?.name || "未知";
       const next = [...prev, { ...school, region: regionName }];
       saveComparisonSchools(next);
       return next;
@@ -743,7 +743,7 @@ export default function App() {
     if (!results) return;
     const form = readForm();
     const regionName =
-      ALL_REGIONS.find((r) => r.id === form.region)?.name || "未選擇";
+      REGIONS.find((r) => r.id === form.region)?.name || "未選擇";
     const payload = {
       scores: form,
       results,
@@ -837,7 +837,7 @@ export default function App() {
       >
         <HeroBanner />
 
-        <MembershipPromo />
+        {!memberAccess && <MembershipPromo />}
 
         {errorMessage && (
           <div
@@ -1112,15 +1112,15 @@ export default function App() {
                     id="region-select-trigger"
                     onClick={() => setIsRegionOpen(true)}
                     aria-haspopup="dialog"
-                    aria-expanded={isRegionOpen}
-                    aria-label={formData.region ? `目前就學區：${ALL_REGIONS.find((r) => r.id === formData.region)?.name || "未知區域"}，按下以重新選擇` : "選擇就學區"}
+                    aria-expanded={!!isRegionOpen}
+                    aria-label={formData.region ? `目前就學區：${REGIONS.find((r) => r.id === formData.region)?.name || "未知區域"}，按下以重新選擇` : "選擇就學區"}
                     className="group flex-1 px-4 sm:px-6 py-4 rounded-2xl flex items-center justify-between gap-2 sm:gap-4 font-black transition-colors"
                   >
                     <div className="flex items-center gap-3">
                       {formData.region ? (
                         <>
                           <span className="text-lg sm:text-xl">
-                            {ALL_REGIONS.find((r) => r.id === formData.region)
+                            {REGIONS.find((r) => r.id === formData.region)
                               ?.name || "未知區域"}
                           </span>
                         </>
@@ -1726,7 +1726,7 @@ export default function App() {
                             ownership === "私立" ? Building2 : Library;
                           const schoolDistrictName =
                             school.district ||
-                            ALL_REGIONS.find(
+                            REGIONS.find(
                               (r) =>
                                 r.id === (school.region || formData.region),
                             )?.name ||
@@ -2021,12 +2021,14 @@ export default function App() {
           />
         )}
 
-        <RegionModal
-          isOpen={isRegionOpen}
-          onClose={() => setIsRegionOpen(false)}
-          selectedRegion={formData.region}
-          onSelect={(region) => updateForm("region", region)}
-        />
+        {isRegionOpen !== null && (
+          <RegionModal
+            isOpen={isRegionOpen}
+            onClose={() => setIsRegionOpen(false)}
+            selectedRegion={formData.region}
+            onSelect={(region) => updateForm("region", region)}
+          />
+        )}
 
         <HistoricalScoresModal
           school={historicalScoreSchool}
@@ -2288,11 +2290,13 @@ export default function App() {
           <AuthFailModal isOpen onClose={() => setActiveModal(null)} />
         )}
 
-        <RegionScoringModal
-          isOpen={activeModal === "scoringMethod"}
-          onClose={() => setActiveModal(null)}
-          selectedRegion={formData.region}
-        />
+        {activeModal === "scoringMethod" && (
+          <RegionScoringModal
+            isOpen
+            onClose={() => setActiveModal(null)}
+            selectedRegion={formData.region}
+          />
+        )}
       </Suspense>
 
       <InfoModal

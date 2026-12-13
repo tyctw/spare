@@ -1,8 +1,5 @@
 import { pageMetadata, SCORING_RULES_META } from './seoMetadata';
 import { appBasePath } from './routes';
-import { getNewsArticle } from './news';
-import { getAreaBySlug } from './areaData';
-import { getDepartmentFromPath } from './vocationalDepartments';
 
 const siteUrl = 'https://tyctw.github.io/spare';
 const siteName = '全國會考落點分析';
@@ -11,15 +8,15 @@ const setMetaContent = (selector: string, content: string) => {
   if (element) element.content = content;
 };
 
-export const applyPageSeo = (path: string) => {
+export const applyPageSeo = async (path: string) => {
   const departmentSegment = path.match(/^\/departments\/([^/]+)$/)?.[1];
-  const department = departmentSegment ? getDepartmentFromPath(departmentSegment) : undefined;
+  const department = departmentSegment ? (await import('./vocationalDepartments')).getDepartmentFromPath(departmentSegment) : undefined;
   const newsArticleId = path.match(/^\/news\/(\d+)$/)?.[1];
-  const newsArticle = getNewsArticle(newsArticleId);
+  const newsArticle = newsArticleId ? (await import('./news')).getNewsArticle(newsArticleId) : undefined;
   const scoringRulesRegionId = path.match(/^\/scoring-rules\/([a-z-]+)$/)?.[1];
   const scoringRulesMeta = scoringRulesRegionId ? SCORING_RULES_META[scoringRulesRegionId] : null;
   const areaSlug = path.match(/^\/area\/([a-z-]+)$/)?.[1];
-  const areaData = areaSlug ? getAreaBySlug(areaSlug) : null;
+  const areaData = areaSlug ? (await import('./areaData')).getAreaBySlug(areaSlug) : null;
   const isSharedReport = /^\/shared\/[0-9a-f-]+$/i.test(path);
   const metadata = isSharedReport
     ? { title: '已分享的志願規劃｜全國會考落點分析', description: '此連結包含使用者分享的個人規劃資料。', noindex: true, nofollow: true }

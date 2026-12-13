@@ -28,9 +28,8 @@ import {
   Table2,
   X,
 } from 'lucide-react';
-import ExportModal from './ExportModal';
 import Footer from './layout/Footer';
-import { ALL_REGIONS } from './RegionModal';
+import { REGIONS } from '../lib/regions';
 import { withBasePath } from '../lib/routes';
 import { getComparisonSchools, saveComparisonSchools } from '../lib/comparisonStorage';
 import { formatSchoolOwnership, getSchoolOwnershipKey } from '../lib/schoolDisplay';
@@ -51,6 +50,8 @@ import {
   zoneMeta,
 } from './ResultsDialogs';
 
+const ExportModal = React.lazy(() => import('./ExportModal'));
+const zoneOrder: Record<string, number> = { reach: 0, target: 1, safe: 2 };
 const RESULTS_STORAGE_KEY = 'tw-admission-analysis-results';
 
 export default function ResultsPage() {
@@ -62,30 +63,6 @@ export default function ResultsPage() {
       return null;
     }
   }, []);
-
-  const [filterText, setFilterText] = useState('');
-  const [filterZone, setFilterZone] = useState('all');
-  const [filterOwnership, setFilterOwnership] = useState('all');
-  const [filterType, setFilterType] = useState('all');
-  const [schoolView, setSchoolView] = useState<'cards' | 'table'>('cards');
-  const [comparisonSchools, setComparisonSchools] = useState<any[]>(getComparisonSchools);
-  const [isExportOpen, setIsExportOpen] = useState(false);
-  const [isToolsOpen, setIsToolsOpen] = useState(false);
-  const [historicalScoreSchool, setHistoricalScoreSchool] = useState<any | null>(null);
-  const [analysisSchool, setAnalysisSchool] = useState<any | null>(null);
-  const [detailSchool, setDetailSchool] = useState<any | null>(null);
-
-  React.useEffect(() => {
-    if (!stored?.results) return;
-
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [stored]);
 
   if (!stored?.results) {
     return (
@@ -110,22 +87,62 @@ export default function ResultsPage() {
     );
   }
 
+  return <ResultsReport stored={stored} />;
+}
+
+function ResultsReport({ stored }: { stored: any }) {
+  const [filterText, setFilterText] = useState('');
+  const [filterZone, setFilterZone] = useState('all');
+  const [filterOwnership, setFilterOwnership] = useState('all');
+  const [filterType, setFilterType] = useState('all');
+  const [schoolView, setSchoolView] = useState<'cards' | 'table'>('cards');
+  const [comparisonSchools, setComparisonSchools] = useState<any[]>(getComparisonSchools);
+  // Mount on first use and keep the dialog around for its exit animation.
+  const [isExportOpen, setIsExportOpen] = useState<boolean | null>(null);
+  const [isToolsOpen, setIsToolsOpen] = useState(false);
+  const [historicalScoreSchool, setHistoricalScoreSchool] = useState<any | null>(null);
+  const [analysisSchool, setAnalysisSchool] = useState<any | null>(null);
+  const [detailSchool, setDetailSchool] = useState<any | null>(null);
+
+  React.useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [stored]);
+
   const { scores, results } = stored;
   const vocationalGroups = Array.isArray(stored.vocationalGroups) ? stored.vocationalGroups : [];
-  const eligibleSchools = Array.isArray(results.eligibleSchools) ? results.eligibleSchools : [];
+  const eligibleSchools = useMemo<any[]>(() => Array.isArray(results.eligibleSchools) ? results.eligibleSchools : [], [results]);
+  const comparedNames = useMemo(() => new Set(comparisonSchools.map((school) => school.name)), [comparisonSchools]);
   const zoneCounts = {
     reach: Number(results.analysisReport?.zoneCounts?.reach) || 0,
     target: Number(results.analysisReport?.zoneCounts?.target) || 0,
     safe: Number(results.analysisReport?.zoneCounts?.safe) || 0,
   };
   const zoneTotal = zoneCounts.reach + zoneCounts.target + zoneCounts.safe;
-  const regionName = ALL_REGIONS.find((region) => region.id === scores?.region)?.name || scores?.region || '未選擇';
+  const regionName = REGIONS.find((region) => region.id === scores?.region)?.name || scores?.region || '未選擇';
   const schoolTypeLabel = scores?.schoolType === 'all' ? '全部類型' : scores?.schoolType || '全部類型';
   const ownershipLabel =
     scores?.schoolOwnership === 'all' ? '公私立皆可' : scores?.schoolOwnership === 'public' ? '公立' : '私立';
   const isAllVocationalGroups = vocationalGroups.length === 1 && vocationalGroups[0] === 'all';
 
-  const filteredSchools = eligibleSchools
+  // Preserve the original order for exports; the UI always uses the same ranking.
+  const sortedSchools = useMemo(() => eligibleSchools.slice()
+    .sort((a: any, b: any) => {
+      return (
+        (zoneOrder[a.zone] ?? 99) - (zoneOrder[b.zone] ?? 99) ||
+        (a.zone === 'reach' && b.zone === 'reach'
+          ? getPointsGap(b) - getPointsGap(a) || getCreditsGap(b) - getCreditsGap(a)
+          : getPointsGap(a) - getPointsGap(b)) ||
+        (b.points ?? 0) - (a.points ?? 0)
+      );
+    }), [eligibleSchools]);
+
+  const filteredSchools = useMemo(() => sortedSchools
     .filter((school: any) => {
       const matchText =
         !filterText ||
@@ -139,17 +156,7 @@ export default function ResultsPage() {
         (filterType === 'general' && school.type === '普通科') ||
         (filterType === 'vocational' && school.type !== '普通科');
       return matchText && matchZone && matchOwnership && matchType;
-    })
-    .sort((a: any, b: any) => {
-      const zoneOrder: Record<string, number> = { reach: 0, target: 1, safe: 2 };
-      return (
-        (zoneOrder[a.zone] ?? 99) - (zoneOrder[b.zone] ?? 99) ||
-        (a.zone === 'reach' && b.zone === 'reach'
-          ? getPointsGap(b) - getPointsGap(a) || getCreditsGap(b) - getCreditsGap(a)
-          : getPointsGap(a) - getPointsGap(b)) ||
-        (b.points ?? 0) - (a.points ?? 0)
-      );
-    });
+    }), [sortedSchools, filterText, filterZone, filterOwnership, filterType]);
 
   const hasActiveFilters = filterText !== '' || filterZone !== 'all' || filterOwnership !== 'all' || filterType !== 'all';
 
@@ -160,7 +167,7 @@ export default function ResultsPage() {
     setFilterType('all');
   };
 
-  const toggleComparison = (school: any) => {
+  const toggleComparison = React.useCallback((school: any) => {
     setComparisonSchools((prev) => {
       const exists = prev.find((item) => item.name === school.name);
       if (exists) {
@@ -172,7 +179,7 @@ export default function ResultsPage() {
       saveComparisonSchools(next);
       return next;
     });
-  };
+  }, [regionName]);
 
   const handleExport = async (type: 'txt' | 'excel' | 'json' | 'print') => {
     const payload = { scores, results, identity: scores?.identity, vocationalGroups };
@@ -464,119 +471,18 @@ export default function ResultsPage() {
               </div>
             ) : schoolView === 'cards' ? (
               <div className="results-cards grid grid-cols-1 lg:grid-cols-2 gap-4 pb-4">
-                {filteredSchools.map((school: any, index: number) => {
-                  const meta = zoneMeta[school.zone] || zoneMeta.target;
-                  const ZoneIcon = meta.icon;
-                  const ownership = formatSchoolOwnership(school.ownership || 'public');
-                  const historicalScores = normalizeHistoricalScores(school.historicalScores || []).slice(0, 4);
-                  const latestHistoricalScore = historicalScores[0];
-                  const historicalTrend = getHistoricalTrend(historicalScores);
-                  const isCompared = comparisonSchools.some((item) => item.name === school.name);
-                  const schoolDistrictName = school.district || ALL_REGIONS.find((region) => region.id === (school.region || scores?.region))?.name || school.region || regionName;
-                  const groupLabel = school.group || school.type || '普通科';
-                  const schoolMapQuery = school.name;
-                  const analysisAccent = getAnalysisAccent(school.zone);
-
-                  return (
-                    <article key={`${school.name}-${index}`} data-compared={isCompared} className={`results-school-card relative p-5 rounded-2xl border-2 transition-all group overflow-hidden flex flex-col gap-4 h-full ${isCompared ? 'bg-indigo-50 border-indigo-500 shadow-[4px_4px_0px_0px_rgba(99,102,241,1)]' : 'bg-white border-slate-900 shadow-[4px_4px_0px_0px_rgba(15,23,42,1)] hover:-translate-y-1 hover:shadow-[6px_6px_0px_0px_rgba(15,23,42,1)]'}`}>
-                      <div className={`absolute -right-2 -bottom-4 text-8xl font-black opacity-[0.03] select-none pointer-events-none transition-opacity group-hover:opacity-10 ${index < 3 ? 'text-amber-600' : 'text-slate-900'}`}>{index + 1}</div>
-                      <div className="results-school-heading">
-                        <div className="results-school-heading-top">
-                          <div className={`results-school-rank w-12 h-12 shrink-0 rounded-2xl border-2 border-slate-900 flex items-center justify-center font-black text-lg shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] ${index < 3 ? 'bg-gradient-to-br from-amber-200 to-amber-400 text-amber-900' : 'bg-slate-100 text-slate-700'}`}>
-                            {index + 1}
-                          </div>
-                          {school.zone && (
-                            <span data-zone={school.zone} className="results-school-zone-badge">
-                              <ZoneIcon aria-hidden="true" className="h-3.5 w-3.5" />
-                              {meta.label}
-                            </span>
-                          )}
-                        </div>
-                        <h4 className="font-black text-xl text-slate-900 leading-tight">{school.name}</h4>
-                      </div>
-                      <div className="results-school-meta text-sm font-bold text-slate-600">
-                        <div className="results-school-meta-tags">
-                          <span>{ownership}</span>
-                          <a href={withBasePath(`/vocational-encyclopedia?group=${encodeURIComponent(groupLabel)}`)} className="results-school-group-tag" aria-label={`查看${groupLabel}介紹`} title={`查看${groupLabel}介紹`}><Layers aria-hidden="true" className="h-3.5 w-3.5" /><span>{groupLabel}</span><ExternalLink aria-hidden="true" className="h-3 w-3" /></a>
-                          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(schoolMapQuery)}`} target="_blank" rel="noreferrer" aria-label={`在地圖搜尋學校 ${school.name}`} title={`在地圖搜尋 ${school.name}`} className="results-school-district-tag"><MapPin aria-hidden="true" className="h-3.5 w-3.5" /><span>{schoolDistrictName}</span><ExternalLink aria-hidden="true" className="h-3 w-3" /></a>
-                        </div>
-                      </div>
-
-                      <div
-                        data-zone={school.zone}
-                        className="results-analysis-preview w-full text-left"
-                      >
-                        <div className="results-analysis-heading"><span className="results-analysis-icon"><Lightbulb aria-hidden="true" className="h-4 w-4" /></span><span>落點判讀</span></div>
-                        <p className="results-analysis-excerpt">
-                          <EmphasizedAnalysisText text={school.analysisNote || '目前未提供落點判讀。'} tone={analysisAccent.split(' ')[1]} />
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setHistoricalScoreSchool(school)}
-                        className={`results-history-preview rounded-2xl border-2 border-slate-900 px-3.5 py-3.5 text-left shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] hover:-translate-y-0.5 hover:shadow-[4px_4px_0px_0px_rgba(15,23,42,1)] active:translate-y-0 active:shadow-none transition-all ${historicalScores.length > 0 ? 'bg-amber-50' : 'bg-slate-50'}`}
-                      >
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-9 h-9 rounded-xl border-2 border-slate-900 bg-white flex items-center justify-center shadow-[1px_1px_0px_0px_rgba(15,23,42,1)] shrink-0">
-                              {historicalScores.length > 0 ? (
-                                <History className="w-4 h-4 text-amber-700" />
-                              ) : (
-                                <Database className="w-4 h-4 text-slate-500" />
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-xs font-black text-slate-900">歷年錄取成績</div>
-                              <div className="text-[11px] font-bold text-slate-600 truncate">
-                                {historicalScores.length > 0 ? (
-                                  <>
-                                    最新 {latestHistoricalScore?.year || '--'} 積分 {latestHistoricalScore?.points ?? '--'}
-                                    {` / 積點 ${formatHistoricalCredits(latestHistoricalScore?.credits)}`}
-                                  </>
-                                ) : (
-                                  historicalScoresPendingText
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex flex-col items-end gap-1 shrink-0">
-                            {historicalScores.length > 0 ? (
-                              <span className={`rounded-lg border px-2 py-0.5 text-[10px] font-black ${historicalTrend.tone}`}>
-                                {historicalTrend.label}
-                              </span>
-                            ) : (
-                              <span className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-500">
-                                資料整理中
-                              </span>
-                            )}
-                            <span className="text-[10px] font-black text-amber-700">查看詳情</span>
-                          </div>
-                        </div>
-                      </button>
-
-                      <div className="results-school-actions flex gap-2.5">
-                        <button
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            toggleComparison(school);
-                          }}
-                          aria-pressed={isCompared}
-                          aria-label={`${isCompared ? '從比較清單移除' : '加入比較清單'}：${school.name}`}
-                          className={`results-compare-action flex-1 py-2.5 px-2 rounded-xl border-2 border-slate-900 font-bold text-sm flex items-center justify-center gap-2 transition-all ${
-                            isCompared
-                              ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] hover:bg-indigo-500'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] hover:-translate-y-0.5 active:translate-y-0 active:shadow-none'
-                          }`}
-                        >
-                          {isCompared ? <Check className="w-4 h-4" /> : <List className="w-4 h-4" />}
-                          {isCompared ? '已加入比較' : '加入比較'}
-                        </button>
-                        <button type="button" onClick={() => setAnalysisSchool(school)} aria-label={`查看 ${school.name} 的完整落點分析`} className="results-analysis-action flex-1 rounded-xl px-3 py-2.5 text-sm font-black">查看完整分析 <span aria-hidden="true">→</span></button>
-                      </div>
-                    </article>
-                  );
-                })}
+                {filteredSchools.map((school: any, index: number) => (
+                  <ResultCard
+                    key={`${school.name}-${index}`}
+                    school={school}
+                    index={index}
+                    regionName={regionName}
+                    isCompared={comparedNames.has(school.name)}
+                    toggleComparison={toggleComparison}
+                    setHistoricalScoreSchool={setHistoricalScoreSchool}
+                    setAnalysisSchool={setAnalysisSchool}
+                  />
+                ))}
               </div>
             ) : (
               <div className="results-table-section space-y-3">
@@ -597,7 +503,7 @@ export default function ResultsPage() {
                   </thead>
                   <tbody className="divide-y-2 divide-slate-100 bg-white">
                     {filteredSchools.map((school: any, index: number) => {
-                      const isCompared = comparisonSchools.some((item) => item.name === school.name);
+                      const isCompared = comparedNames.has(school.name);
                       const zoneLabel = school.zone === 'reach' ? '夢幻區' : school.zone === 'safe' ? '保守區' : '實際區';
                       const zoneTone = school.zone === 'reach' ? 'border-rose-300 bg-rose-100 text-rose-800' : school.zone === 'safe' ? 'border-emerald-300 bg-emerald-100 text-emerald-800' : 'border-sky-300 bg-sky-100 text-sky-800';
 
@@ -637,7 +543,11 @@ export default function ResultsPage() {
 
       <Footer />
 
-      <ExportModal isOpen={isExportOpen} onClose={() => setIsExportOpen(false)} onExport={handleExport} />
+      {isExportOpen !== null && (
+        <React.Suspense fallback={<div className="fixed bottom-4 left-4 rounded-xl bg-white p-3 shadow" role="status">載入匯出工具中…</div>}>
+          <ExportModal isOpen={isExportOpen} onClose={() => setIsExportOpen(false)} onExport={handleExport} />
+        </React.Suspense>
+      )}
       <AdmissionAnalysisDialog school={analysisSchool} region={scores?.region} grades={scores} onClose={() => setAnalysisSchool(null)} />
       <SchoolDetailDialog
         school={detailSchool}
@@ -649,7 +559,7 @@ export default function ResultsPage() {
         onAnalysis={(school) => {
           setAnalysisSchool(school);
         }}
-        isCompared={comparisonSchools.some((item) => item.name === detailSchool?.name)}
+        isCompared={comparedNames.has(detailSchool?.name)}
         onToggleComparison={(school) => {
           toggleComparison(school);
         }}
@@ -658,3 +568,126 @@ export default function ResultsPage() {
     </div>
   );
 }
+
+const ResultCard = React.memo(function ResultCard({
+  school, index, regionName, isCompared, toggleComparison, setHistoricalScoreSchool, setAnalysisSchool,
+}: {
+  school: any;
+  index: number;
+  regionName: string;
+  isCompared: boolean;
+  toggleComparison: (school: any) => void;
+  setHistoricalScoreSchool: (school: any) => void;
+  setAnalysisSchool: (school: any) => void;
+}) {
+  const meta = zoneMeta[school.zone] || zoneMeta.target;
+  const ZoneIcon = meta.icon;
+  const ownership = formatSchoolOwnership(school.ownership || 'public');
+  const historicalScores = normalizeHistoricalScores(school.historicalScores || []).slice(0, 4);
+  const latestHistoricalScore = historicalScores[0];
+  const historicalTrend = getHistoricalTrend(historicalScores);
+  const schoolDistrictName = school.district || REGIONS.find((region) => region.id === school.region)?.name || school.region || regionName;
+  const groupLabel = school.group || school.type || '普通科';
+  const schoolMapQuery = school.name;
+  const analysisAccent = getAnalysisAccent(school.zone);
+
+  return (
+    <article data-compared={isCompared} className={`results-school-card relative p-5 rounded-2xl border-2 transition-all group overflow-hidden flex flex-col gap-4 h-full ${isCompared ? 'bg-indigo-50 border-indigo-500 shadow-[4px_4px_0px_0px_rgba(99,102,241,1)]' : 'bg-white border-slate-900 shadow-[4px_4px_0px_0px_rgba(15,23,42,1)] hover:-translate-y-1 hover:shadow-[6px_6px_0px_0px_rgba(15,23,42,1)]'}`}>
+      <div className={`absolute -right-2 -bottom-4 text-8xl font-black opacity-[0.03] select-none pointer-events-none transition-opacity group-hover:opacity-10 ${index < 3 ? 'text-amber-600' : 'text-slate-900'}`}>{index + 1}</div>
+      <div className="results-school-heading">
+        <div className="results-school-heading-top">
+          <div className={`results-school-rank w-12 h-12 shrink-0 rounded-2xl border-2 border-slate-900 flex items-center justify-center font-black text-lg shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] ${index < 3 ? 'bg-gradient-to-br from-amber-200 to-amber-400 text-amber-900' : 'bg-slate-100 text-slate-700'}`}>
+            {index + 1}
+          </div>
+          {school.zone && (
+            <span data-zone={school.zone} className="results-school-zone-badge">
+              <ZoneIcon aria-hidden="true" className="h-3.5 w-3.5" />
+              {meta.label}
+            </span>
+          )}
+        </div>
+        <h4 className="font-black text-xl text-slate-900 leading-tight">{school.name}</h4>
+      </div>
+      <div className="results-school-meta text-sm font-bold text-slate-600">
+        <div className="results-school-meta-tags">
+          <span>{ownership}</span>
+          <a href={withBasePath(`/vocational-encyclopedia?group=${encodeURIComponent(groupLabel)}`)} className="results-school-group-tag" aria-label={`查看${groupLabel}介紹`} title={`查看${groupLabel}介紹`}><Layers aria-hidden="true" className="h-3.5 w-3.5" /><span>{groupLabel}</span><ExternalLink aria-hidden="true" className="h-3 w-3" /></a>
+          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(schoolMapQuery)}`} target="_blank" rel="noreferrer" aria-label={`在地圖搜尋學校 ${school.name}`} title={`在地圖搜尋 ${school.name}`} className="results-school-district-tag"><MapPin aria-hidden="true" className="h-3.5 w-3.5" /><span>{schoolDistrictName}</span><ExternalLink aria-hidden="true" className="h-3 w-3" /></a>
+        </div>
+      </div>
+
+      <div
+        data-zone={school.zone}
+        className="results-analysis-preview w-full text-left"
+      >
+        <div className="results-analysis-heading"><span className="results-analysis-icon"><Lightbulb aria-hidden="true" className="h-4 w-4" /></span><span>落點判讀</span></div>
+        <p className="results-analysis-excerpt">
+          <EmphasizedAnalysisText text={school.analysisNote || '目前未提供落點判讀。'} tone={analysisAccent.split(' ')[1]} />
+        </p>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setHistoricalScoreSchool(school)}
+        className={`results-history-preview rounded-2xl border-2 border-slate-900 px-3.5 py-3.5 text-left shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] hover:-translate-y-0.5 hover:shadow-[4px_4px_0px_0px_rgba(15,23,42,1)] active:translate-y-0 active:shadow-none transition-all ${historicalScores.length > 0 ? 'bg-amber-50' : 'bg-slate-50'}`}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-9 h-9 rounded-xl border-2 border-slate-900 bg-white flex items-center justify-center shadow-[1px_1px_0px_0px_rgba(15,23,42,1)] shrink-0">
+              {historicalScores.length > 0 ? (
+                <History className="w-4 h-4 text-amber-700" />
+              ) : (
+                <Database className="w-4 h-4 text-slate-500" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-black text-slate-900">歷年錄取成績</div>
+              <div className="text-[11px] font-bold text-slate-600 truncate">
+                {historicalScores.length > 0 ? (
+                  <>
+                    最新 {latestHistoricalScore?.year || '--'} 積分 {latestHistoricalScore?.points ?? '--'}
+                    {` / 積點 ${formatHistoricalCredits(latestHistoricalScore?.credits)}`}
+                  </>
+                ) : (
+                  historicalScoresPendingText
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            {historicalScores.length > 0 ? (
+              <span className={`rounded-lg border px-2 py-0.5 text-[10px] font-black ${historicalTrend.tone}`}>
+                {historicalTrend.label}
+              </span>
+            ) : (
+              <span className="rounded-lg border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-black text-slate-500">
+                資料整理中
+              </span>
+            )}
+            <span className="text-[10px] font-black text-amber-700">查看詳情</span>
+          </div>
+        </div>
+      </button>
+
+      <div className="results-school-actions flex gap-2.5">
+        <button
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleComparison(school);
+          }}
+          aria-pressed={isCompared}
+          aria-label={`${isCompared ? '從比較清單移除' : '加入比較清單'}：${school.name}`}
+          className={`results-compare-action flex-1 py-2.5 px-2 rounded-xl border-2 border-slate-900 font-bold text-sm flex items-center justify-center gap-2 transition-all ${
+            isCompared
+              ? 'bg-indigo-600 text-white shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] hover:bg-indigo-500'
+              : 'bg-slate-100 text-slate-700 hover:bg-slate-200 hover:shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] hover:-translate-y-0.5 active:translate-y-0 active:shadow-none'
+          }`}
+        >
+          {isCompared ? <Check className="w-4 h-4" /> : <List className="w-4 h-4" />}
+          {isCompared ? '已加入比較' : '加入比較'}
+        </button>
+        <button type="button" onClick={() => setAnalysisSchool(school)} aria-label={`查看 ${school.name} 的完整落點分析`} className="results-analysis-action flex-1 rounded-xl px-3 py-2.5 text-sm font-black">查看完整分析 <span aria-hidden="true">→</span></button>
+      </div>
+    </article>
+  );
+});

@@ -1,17 +1,16 @@
-import VocationalComparePage from './components/VocationalComparePage';
-import { lazy, StrictMode, Suspense } from 'react';
+import { lazy, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import './page-loading.css';
 import { getCurrentRoutePath, withBasePath } from './lib/routes.ts';
-import { getDepartmentFromPath } from './lib/vocationalDepartments.ts';
 import { applyPageSeo } from './lib/seo.ts';
-import RelatedReading from './components/RelatedReading.tsx';
 import Footer from './components/layout/Footer.tsx';
 import AppErrorBoundary from './components/AppErrorBoundary.tsx';
 import AccessibilityEnhancements from './components/AccessibilityEnhancements.tsx';
 import { initializeAdvertising } from './lib/membership.ts';
 
+const RelatedReading = lazy(() => import('./components/RelatedReading.tsx'));
+const VocationalComparePage = lazy(() => import('./components/VocationalComparePage.tsx'));
 const App = lazy(() => import('./App.tsx'));
 const AdvantagesPage = lazy(() => import('./components/AdvantagesPage.tsx'));
 const ChangelogPage = lazy(() => import('./components/ChangelogPage.tsx'));
@@ -56,38 +55,6 @@ const VocationalDepartmentDetailPage = lazy(() => import('./components/Vocationa
 const RegionScoringRulesPage = lazy(() => import('./components/RegionScoringRulesPage.tsx'));
 const AreaPage = lazy(() => import('./components/AreaPage.tsx'));
 
-function PageLoading() {
-  return (
-    <div className="page-loading" role="status">
-      <span className="sr-only">正在載入頁面，請稍候。</span>
-      <div className="page-loading-shell" aria-hidden="true">
-        <div className="page-loading-nav">
-          <div className="page-loading-brand">
-            <div className="page-loading-block page-loading-logo" />
-            <div className="page-loading-block page-loading-name" />
-          </div>
-          <div className="page-loading-block page-loading-menu" />
-        </div>
-        <div className="page-loading-content">
-          <div className="page-loading-panel page-loading-intro">
-            <div className="page-loading-block page-loading-title" />
-            <div className="page-loading-block page-loading-line" />
-          </div>
-          <div className="page-loading-cards">
-            {[1, 2, 3].map((card) => (
-              <div key={card} className="page-loading-panel page-loading-card">
-                <div className="page-loading-block page-loading-label" />
-                <div className="page-loading-block page-loading-line" />
-                <div className="page-loading-block page-loading-line-short" />
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 const rawPath = getCurrentRoutePath();
 const isAcademicGroupRoute = rawPath === '/vocational-encyclopedia' && new URLSearchParams(window.location.search).get('group') === '學術群';
 const path = isAcademicGroupRoute ? '/general-comprehensive-high-school' : rawPath;
@@ -97,7 +64,6 @@ const scoringRulesRegionId = path.match(/^\/scoring-rules\/([a-z-]+)$/)?.[1];
 const areaSlug = path.match(/^\/area\/([a-z-]+)$/)?.[1];
 const newsArticleId = path.match(/^\/news\/(\d+)$/)?.[1];
 const departmentRouteSegment = path.match(/^\/departments\/([^/]+)$/)?.[1];
-const department = departmentRouteSegment ? getDepartmentFromPath(departmentRouteSegment) : undefined;
 const redirectedRoute = new URLSearchParams(window.location.search).get('route');
 if (redirectedRoute) {
   // GitHub Pages redirects deep links through ?route=… . Keep any other
@@ -109,7 +75,7 @@ if (redirectedRoute) {
   const remainingQuery = query.toString();
   window.history.replaceState(null, '', `${withBasePath(path)}${remainingQuery ? `?${remainingQuery}` : ''}${window.location.hash}`);
 }
-applyPageSeo(path);
+void applyPageSeo(path).catch((error) => console.error('Page metadata unavailable', error));
 
 const page =
   path === '/privacy' ? <LegalPage kind="privacy" /> :
@@ -159,18 +125,27 @@ const page =
   path === '/vocational-compare' ? <VocationalComparePage /> :
   path === '/vocational-encyclopedia' ? <VocationalEncyclopediaPage /> :
   path === '/departments' ? <VocationalDepartmentsPage /> :
-  departmentRouteSegment ? <VocationalDepartmentDetailPage department={department} /> :
+  departmentRouteSegment ? <VocationalDepartmentDetailPage segment={departmentRouteSegment} /> :
   scoringRulesRegionId ? <RegionScoringRulesPage regionId={scoringRulesRegionId} /> :
   areaSlug ? <AreaPage slug={areaSlug} /> :
   <App />;
 
 const informationalPaths = new Set(['/advantages', '/disclaimer', '/faq-glossary', '/five-year-college-rules', '/grade-level', '/grade-11-pathways', '/future-pathways', '/life-feasibility', '/general-comprehensive-high-school', '/historical-stats', '/important-dates', '/instructions', '/holland', '/school-types', '/strategy', '/vocational-encyclopedia', '/departments']);
-const showRelatedReading = informationalPaths.has(path) || Boolean(department) || Boolean(newsArticleId) || path.startsWith('/scoring-rules/') || path.startsWith('/area/');
+const showRelatedReading = informationalPaths.has(path) || Boolean(newsArticleId) || path.startsWith('/scoring-rules/') || path.startsWith('/area/');
 const pagesWithoutSharedFooter = new Set(['/', '/results', '/compare', '/holland', '/support/success', '/support/failed']);
 const showSharedFooter = !pagesWithoutSharedFooter.has(path) && !sharedReportToken;
 
+// Keep the HTML loading screen until the route is ready. A single commit
+// replaces it with the page, including its accessibility landmarks.
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><AccessibilityEnhancements /><AppErrorBoundary><Suspense fallback={<PageLoading />}>{page}{showRelatedReading && <RelatedReading path={path} />}{showSharedFooter && <Footer />}</Suspense></AppErrorBoundary></StrictMode>,
+  <StrictMode>
+    <AppErrorBoundary>
+      <AccessibilityEnhancements />
+      {page}
+      {showRelatedReading && <RelatedReading path={path} />}
+      {showSharedFooter && <Footer />}
+    </AppErrorBoundary>
+  </StrictMode>,
 );
 
 // The homepage is the heaviest first view, so advertising waits for interaction

@@ -1,5 +1,4 @@
 import { memo } from 'react';
-import { motion } from 'motion/react';
 import { ArrowRight, Sparkles } from 'lucide-react';
 import { withBasePath } from '../../lib/routes';
 
@@ -12,10 +11,7 @@ const heroMobileJpg = withBasePath('/images/hero/hero-mobile.jpg');
 
 function HeroBanner() {
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 18 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, ease: 'easeOut' }}
+    <section
       className="home-hero"
       aria-labelledby="home-hero-title"
     >
@@ -47,7 +43,7 @@ function HeroBanner() {
       <div className="home-hero-caption" aria-hidden="true">
         <p><mark>會考落點</mark>看得清！選得準。</p>
       </div>
-    </motion.section>
+    </section>
   );
 }
 

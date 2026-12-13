@@ -5,8 +5,12 @@ export default function AccessibilityEnhancements() {
   const [needsSkipLink, setNeedsSkipLink] = useState(false);
 
   useEffect(() => {
+    // The page and its skip link have mounted together.
+    // Only search again if a route replaces its main landmark.
+    let main: HTMLElement | null = null;
     const updateLandmark = () => {
-      const main = document.querySelector<HTMLElement>('main');
+      if (main?.isConnected) return;
+      main = document.querySelector<HTMLElement>('main');
       if (main) {
         if (!main.id) main.id = 'main-content';
         main.tabIndex = -1;
