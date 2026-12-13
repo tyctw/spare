@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Share2, Menu, Compass, Calculator, Target, CalendarDays, CircleHelp, ArrowRight, X, Instagram, Megaphone, Heart } from 'lucide-react';
+import { Search, Share2, Compass, Calculator, Target, CalendarDays, CircleHelp, ArrowRight, X, Instagram, Megaphone, Heart } from 'lucide-react';
 import { withBasePath } from '../../lib/routes';
 import { getScheduleAnnouncement } from '../../lib/scheduleAnnouncement';
 import { menuCategories, ThreadsIcon, type MenuCategory, type MenuItem } from './menuData';
@@ -10,7 +10,7 @@ import './site-search.css';
 
 type HeaderModalId = 'rating';
 type LabeledMenuItem = MenuItem & { categoryLabel: string };
-type MenuHoverHandlers = { keep: () => void; scheduleClose: () => void; open: () => void };
+type MenuHoverHandlers = { keep: () => void; scheduleClose: () => void };
 
 interface AppHeaderProps {
   onShareClick: () => void;
@@ -377,28 +377,12 @@ function GlobalSearchButton({ isScrolled, setActiveModal }: { isScrolled: boolea
   );
 }
 
-const MobileMenuHost = memo(function MobileMenuHost({
-  menuRef,
-  setActiveModal,
-}: {
-  menuRef: MutableRefObject<MenuHoverHandlers>;
-  setActiveModal: (modal: HeaderModalId) => void;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const close = useCallback(() => setIsOpen(false), []);
-  const open = useCallback(() => setIsOpen(true), []);
-  menuRef.current.open = open;
-  if (!isOpen) return null;
-  return <NavigationDrawer isOpen onClose={close} setActiveModal={setActiveModal} />;
-});
-
 function AppHeader({ onShareClick, setActiveModal }: AppHeaderProps) {
   const isScrolled = useIsScrolled();
   const isCompactNavigation = useCompactNavigation();
   const menuRef = useRef<MenuHoverHandlers>({
     keep() {},
     scheduleClose() {},
-    open() {},
   });
 
   return (
@@ -428,17 +412,9 @@ function AppHeader({ onShareClick, setActiveModal }: AppHeaderProps) {
             >
               <Share2 className={`text-slate-900 ${isScrolled ? 'w-5 h-5' : 'w-6 h-6 sm:w-7 sm:h-7'}`} />
             </button>
-            <button
-              type="button"
-              onClick={() => menuRef.current.open()}
-              aria-label="開啟全站選單"
-              className={`bg-sky-200 ${isCompactNavigation ? 'flex' : 'hidden'} items-center justify-center border-slate-900 transition hover:bg-sky-300 active:translate-y-1 active:shadow-none ${isScrolled ? 'w-10 h-10 rounded-xl border-2 shadow-[2px_2px_0px_0px_rgba(15,23,42,1)]' : 'w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl border-2 sm:border-3 shadow-[3px_3px_0px_0px_rgba(15,23,42,1)]'}`}
-            >
-              <Menu className={`text-slate-900 ${isScrolled ? 'w-5 h-5' : 'w-6 h-6 sm:w-7 sm:h-7'}`} />
-            </button>
+            <NavigationDrawer isCompact={isCompactNavigation} isScrolled={isScrolled} setActiveModal={setActiveModal} />
           </div>
         </header>
-        <MobileMenuHost menuRef={menuRef} setActiveModal={setActiveModal} />
       </div>
     </div>
   );
