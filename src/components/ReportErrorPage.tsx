@@ -1,209 +1,252 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  AlertCircle,
-  ArrowRight,
-  Check,
-  CheckCircle2,
-  ClipboardList,
-  FileWarning,
-  Home,
-  Lightbulb,
-  Loader2,
-  Mail,
-  Send,
-  ShieldCheck,
+  AlertCircle, ArrowRight, Calculator, CalendarDays, Check, CheckCircle2,
+  ChevronDown, Home, Lightbulb, Loader2, Mail, MessageSquareText, MonitorCog,
+  School, SearchX, Send, ShieldCheck,
 } from 'lucide-react';
-import { callBackend } from '../lib/api';
+import { callBackend, isBackendError } from '../lib/api';
 import { withBasePath } from '../lib/routes';
 import PageTopbar from './PageTopbar';
+import mailbox from './report-mailbox.svg';
+import './report-error-page.css';
 
 const reportTypes = [
-  { value: 'school_data', label: '學校與科別資料', description: '校名、科別、招生資訊或內容有誤' },
-  { value: 'missing_school', label: '學校或科別遺漏', description: '找不到應有的學校、科別或招生資料' },
-  { value: 'score_calc', label: '計分與規則', description: '積分、比序或規則和官方資料不符' },
-  { value: 'schedule_data', label: '重要日期與時程', description: '會考、報名、放榜或志願選填日期有誤' },
-  { value: 'system_bug', label: '功能使用異常', description: '按鈕、頁面或操作流程無法正常使用' },
-  { value: 'other', label: '其他問題或建議', description: '不屬於上述類型的回報內容' },
+  {
+    value: 'school_data', label: '學校與科別資料', icon: School,
+    hint: '請提供校名、科別、有誤的內容與資料來源。',
+    example: '在「搜尋學校與科別」看到○○高中資訊科招收 40 人，今年的招生簡章第 12 頁寫的是 32 人。',
+  },
+  {
+    value: 'missing_school', label: '學校或科別遺漏', icon: SearchX,
+    hint: '請寫下就學區、找不到的學校或科別，以及你在哪裡查到這項資訊。',
+    example: '選擇基北區後，找不到○○高工今年新設的多媒體設計科。學校官網的招生公告有列出這個科別。',
+  },
+  {
+    value: 'score_calc', label: '計分與規則', icon: Calculator,
+    hint: '請寫下就學區、計分項目、網站顯示的結果和你預期的結果。',
+    example: '在○○區的「模擬志願序」裡，第 6 志願顯示 10 分，依照今年簡章的比序表應該是 9 分。',
+  },
+  {
+    value: 'schedule_data', label: '重要日期與時程', icon: CalendarDays,
+    hint: '請寫下活動名稱、網站上的日期，以及最新公告的日期或網址。',
+    example: '「重要日期」把○○區報名截止日列為 6 月 20 日，招生委員會最新公告已改成 6 月 21 日。',
+  },
+  {
+    value: 'system_bug', label: '功能使用異常', icon: MonitorCog,
+    hint: '請描述使用的裝置和瀏覽器、點了哪些按鈕，以及畫面出現的狀況。',
+    example: '我用 iPhone 的 Safari 開啟「模擬志願序」，選好學校後按「加入志願」，清單仍顯示 0 筆。',
+  },
+  {
+    value: 'other', label: '其他問題或建議', icon: MessageSquareText,
+    hint: '請寫下遇到問題的頁面、當時的情況，或希望增加的功能。',
+    example: '在手機上比較學校時，捲到表格下方就看不到校名了。希望可以把校名固定在最上方。',
+  },
 ] as const;
 
 const inappropriateContentPatterns = [/幹/, /靠北/, /靠腰/, /三小/, /白癡/, /智障/, /低能/, /去死/, /王八/, /垃圾/, /賤/, /婊/, /操/, /肏/, /屌/, /雞巴/, /機掰/, /懶叫/, /洨/, /精液/, /陰莖/, /陰道/, /fuck/, /shit/, /bitch/, /asshole/];
 const hasInappropriateContent = (value: string) => inappropriateContentPatterns.some((pattern) => pattern.test(value.toLowerCase().replace(/[\s\u200b\u200c\u200d\p{P}\p{S}_]+/gu, '')));
-const fieldClass = 'mt-3 w-full rounded-2xl border border-slate-300 bg-white px-4 py-3.5 text-[15px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100';
+
+function ReportExample({ example }: { example: string }) {
+  return (
+    <div className="issue-example">
+      <strong><Lightbulb size={18} aria-hidden="true" />回報範例</strong>
+      <p>{example}</p>
+    </div>
+  );
+}
 
 export default function ReportErrorPage() {
-  const [type, setType] = useState<string>('school_data');
+  const [category, setCategory] = useState<(typeof reportTypes)[number]>(reportTypes[0]);
   const [description, setDescription] = useState('');
   const [email, setEmail] = useState('');
+  const [showExample, setShowExample] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
-  const descriptionHasInappropriateContent = hasInappropriateContent(description);
+  const [invalidField, setInvalidField] = useState<'description' | 'email' | null>(null);
+  const descriptionField = useRef<HTMLTextAreaElement>(null);
+  const emailField = useRef<HTMLInputElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const blocked = hasInappropriateContent(description);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  useEffect(() => {
+    if (submitted) {
+      title.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [submitted]);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!description.trim()) {
-      setError('請先描述你發現的問題。');
-      return;
-    }
-    if (descriptionHasInappropriateContent) {
-      setError('請改用具體、理性的文字描述問題。');
-      return;
-    }
-    setSubmitting(true);
+    if (submitting) return;
     setError('');
+    if (!description.trim() || blocked) {
+      setInvalidField('description');
+      descriptionField.current?.focus();
+      return;
+    }
+    if (!emailField.current?.validity.valid) {
+      setInvalidField('email');
+      emailField.current?.focus();
+      return;
+    }
+    setInvalidField(null);
+    setSubmitting(true);
     try {
-      await callBackend({ action: 'reportError', payload: { type, description: description.trim(), email: email.trim() } });
-      setSubmitted(true);
-    } catch (submitError) {
-      console.error('Report error failed:', submitError);
-      setError('回報傳送失敗，請檢查網路連線或稍後再試。');
+      const result = await callBackend<{ success: boolean }>({
+        action: 'reportError',
+        payload: { type: category.value, description: description.trim(), email: email.trim() },
+      });
+      if (result?.success) setSubmitted(true);
+      else setError('無法確認回報是否送達，請稍後再試。');
+    } catch (err) {
+      setError(isBackendError(err) && err.status === 429
+        ? '短時間內送出的回報過多，請稍後再試。'
+        : '無法確認回報是否送達。請檢查網路連線，稍後再試。');
     } finally {
       setSubmitting(false);
     }
-  };
-
-  const reset = () => {
-    setSubmitted(false);
-    setType('school_data');
-    setDescription('');
-    setEmail('');
-    setError('');
-  };
-
-  if (submitted) {
-    return (
-      <main className="min-h-screen bg-[#f5f7fc] px-4 py-8 text-slate-900 sm:px-6 sm:py-12">
-        <div className="mx-auto max-w-3xl">
-          <PageTopbar title="問題回報" />
-          <section className="mt-8 overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_18px_50px_rgba(41,53,92,0.08)]">
-            <div className="border-b border-slate-100 bg-gradient-to-br from-emerald-50 via-white to-indigo-50 px-6 py-9 sm:px-10 sm:py-12">
-              <span className="inline-grid h-14 w-14 place-items-center rounded-2xl bg-emerald-100 text-emerald-700"><CheckCircle2 size={30} aria-hidden="true" /></span>
-              <p className="mt-6 text-sm font-extrabold tracking-wide text-emerald-700">回報已送出</p>
-              <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-4xl">謝謝你告訴我們</h1>
-              <p className="mt-4 max-w-xl text-base leading-7 text-slate-600">我們已收到你的回報，會依提供的內容查核。若需要補充細節，會透過你留下的 Email 聯繫。</p>
-            </div>
-            <div className="px-6 py-8 sm:px-10">
-              <h2 className="text-lg font-black">接下來會怎麼處理？</h2>
-              <ol className="mt-5 grid gap-3 sm:grid-cols-3">
-                {[
-                  ['01', '確認內容', '先查看問題位置與描述。'],
-                  ['02', '查核來源', '需要時比對官方公告或簡章。'],
-                  ['03', '必要時聯繫', '資訊不足時再請你補充。'],
-                ].map(([number, title, detail]) => (
-                  <li key={number} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <span className="text-xs font-black text-indigo-600">{number}</span>
-                    <strong className="mt-2 block text-sm font-black text-slate-900">{title}</strong>
-                    <span className="mt-1 block text-sm leading-6 text-slate-600">{detail}</span>
-                  </li>
-                ))}
-              </ol>
-              <div className="mt-8 flex flex-wrap gap-3">
-                <a href={withBasePath('/')} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-extrabold text-white transition hover:bg-indigo-700"><Home size={17} aria-hidden="true" />回到首頁</a>
-                <button type="button" onClick={reset} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-extrabold text-slate-700 transition hover:border-indigo-400 hover:text-indigo-700">再回報一項<ArrowRight size={17} aria-hidden="true" /></button>
-              </div>
-            </div>
-          </section>
-        </div>
-      </main>
-    );
   }
 
+  function reset() {
+    setCategory(reportTypes[0]);
+    setDescription('');
+    setEmail('');
+    setShowExample(false);
+    setInvalidField(null);
+    setError('');
+    setSubmitted(false);
+    requestAnimationFrame(() => {
+      title.current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+  }
+
+  const descriptionError = blocked
+    ? (description.includes('操作')
+      ? '請改寫「操作」一詞，例如將「無法操作」改成「點選後沒有反應」。'
+      : '部分文字無法送出，請換個說法再試。')
+    : invalidField === 'description' ? '請描述你遇到的問題。' : '';
+
   return (
-    <main className="min-h-screen bg-[#f5f7fc] pb-16 text-slate-900">
-      <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6 sm:pt-10">
+    <main className="issue-page">
+      <div className="issue-shell">
         <PageTopbar title="問題回報" />
-
-        <header className="relative mt-5 overflow-hidden rounded-[28px] border border-indigo-100 bg-gradient-to-br from-[#eef1ff] via-white to-[#fff9eb] px-6 py-9 sm:px-10 sm:py-12">
-          <div className="relative z-10 max-w-3xl">
-            <span className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-white/80 px-3.5 py-1.5 text-xs font-extrabold text-indigo-700"><FileWarning size={15} aria-hidden="true" />協助改善網站</span>
-            <h1 className="mt-5 text-4xl font-black tracking-tight text-slate-900 sm:text-5xl">問題回報</h1>
-            <p className="mt-4 max-w-2xl text-base leading-8 text-slate-600 sm:text-lg">發現資料有誤，或某個功能沒有照預期運作？告訴我們發生在哪裡、看到了什麼，我們會依線索查核。</p>
+        <div className="issue-layout">
+          <div className="issue-intro">
+            <header className="issue-poster">
+              <div>
+                <h1 ref={title} tabIndex={-1}>{submitted ? '回報已送出' : '問題回報'}</h1>
+                <p>{submitted
+                  ? '謝謝你幫忙，讓更多人能找到正確的升學資訊。'
+                  : <>資料有誤或功能異常？<br />告訴我們問題出在哪裡。</>}</p>
+              </div>
+              <img src={mailbox} alt="" width="428" height="258" />
+            </header>
+            {!submitted && <aside aria-live="polite"><ReportExample example={category.example} /></aside>}
           </div>
-          <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 -right-20 h-72 w-72 rounded-full border-[36px] border-indigo-100/60" />
-        </header>
 
-        <div className="mt-7 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
-          <section className="min-w-0 rounded-[26px] border border-slate-200 bg-white p-5 shadow-[0_12px_36px_rgba(41,53,92,0.06)] sm:p-8" aria-labelledby="report-form-heading">
-            <div className="border-b border-slate-100 pb-6">
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700"><ClipboardList size={22} aria-hidden="true" /></span>
-              <h2 id="report-form-heading" className="mt-4 text-2xl font-black tracking-tight sm:text-[28px]">告訴我們發生什麼事</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-600">依序選擇類型、描述問題並留下聯絡方式。標示「必填」的欄位需要完成。</p>
-            </div>
-
-            <form onSubmit={handleSubmit} className="mt-7 space-y-8">
-              <fieldset>
-                <legend className="text-base font-black text-slate-900">問題類型 <span className="ml-1 text-sm font-bold text-indigo-600">必填</span></legend>
-                <p className="mt-1 text-sm text-slate-500">選擇最接近的類型，方便我們整理與查核。</p>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  {reportTypes.map((reportType) => (
-                    <label key={reportType.value} className="relative cursor-pointer">
-                      <input type="radio" name="report-type" value={reportType.value} checked={type === reportType.value} onChange={() => setType(reportType.value)} className="peer sr-only" />
-                      <span className="flex h-full min-h-[88px] items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 transition hover:border-indigo-300 hover:bg-indigo-50/40 peer-checked:border-indigo-500 peer-checked:bg-indigo-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-indigo-600">
-                        <span><strong className="block text-sm font-black text-slate-900">{reportType.label}</strong><span className="mt-1 block text-xs leading-5 text-slate-600">{reportType.description}</span></span>
-                        <Check size={17} aria-hidden="true" className={type === reportType.value ? 'shrink-0 text-indigo-600' : 'shrink-0 text-transparent'} />
+          {submitted ? (
+            <section className="issue-panel issue-receipt" aria-labelledby="receipt-title">
+              <span className="issue-success-icon"><CheckCircle2 size={34} aria-hidden="true" /></span>
+              <h2 id="receipt-title">已收到你的回報</h2>
+              <p>回報類型為「{category.label}」。我們會依照你提供的線索查核。</p>
+              <ol>
+                <li><strong>確認問題</strong>依照描述找到相關頁面與項目。</li>
+                <li><strong>查核內容</strong>比對官方資料，或重現你遇到的狀況。</li>
+                <li><strong>必要時聯繫</strong>需要補充細節時，我們會寄信給你。</li>
+              </ol>
+              <div className="issue-receipt-actions">
+                <a className="issue-primary" href={withBasePath('/')}><Home size={18} aria-hidden="true" />回到首頁</a>
+                <button type="button" onClick={reset}>再回報一項<ArrowRight size={17} aria-hidden="true" /></button>
+              </div>
+            </section>
+          ) : (
+            <form className="issue-panel" onSubmit={handleSubmit} noValidate aria-label="問題回報" aria-busy={submitting}>
+              <fieldset disabled={submitting}>
+                <legend className="issue-label">問題類型<small>必填</small></legend>
+                <div className="issue-options">
+                  {reportTypes.map(item => (
+                    <label className="issue-choice" key={item.value}>
+                      <input
+                        type="radio" name="report-type" required value={item.value}
+                        checked={category.value === item.value}
+                        onChange={() => setCategory(item)}
+                      />
+                      <span className="issue-choice-body">
+                        <span className="issue-icon"><item.icon size={21} aria-hidden="true" /></span>
+                        {item.label}
+                        <span className="issue-check" aria-hidden="true"><Check size={13} strokeWidth={3.5} /></span>
                       </span>
                     </label>
                   ))}
                 </div>
               </fieldset>
 
-              <div>
-                <label htmlFor="report-description" className="text-base font-black text-slate-900">問題描述 <span className="ml-1 text-sm font-bold text-indigo-600">必填</span></label>
-                <p id="report-description-hint" className="mt-1 text-sm leading-6 text-slate-500">寫下問題頁面或項目、目前看到的內容，以及你預期的結果；資料錯誤可附上官方來源網址。</p>
-                <textarea
-                  id="report-description"
-                  value={description}
-                  onChange={(event) => { setDescription(event.target.value); if (error) setError(''); }}
-                  placeholder="例如：○○高中資訊科的招生名額和官方簡章不同，官方公告連結是……"
-                  maxLength={5000}
-                  required
-                  aria-describedby="report-description-hint report-description-count"
-                  aria-invalid={descriptionHasInappropriateContent}
-                  className={`${fieldClass} min-h-44 resize-y leading-7 ${descriptionHasInappropriateContent ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-100' : ''}`}
-                />
-                <div className="mt-2 flex items-start justify-between gap-3">
-                  <span className={descriptionHasInappropriateContent ? 'text-sm font-semibold text-rose-700' : 'text-sm text-slate-500'}>{descriptionHasInappropriateContent ? '請改用具體、理性的文字描述問題。' : '請勿填寫准考證號、身分證字號等不必要個資。'}</span>
-                  <span id="report-description-count" className="shrink-0 text-xs font-semibold text-slate-400">{description.length} / 5000</span>
+              <div className="issue-field">
+                <div className="issue-field-heading">
+                  <label className="issue-label" htmlFor="report-description">問題描述<small>必填</small></label>
+                  <button
+                    type="button" className="issue-example-switch" aria-expanded={showExample}
+                    aria-controls="issue-example-mobile" onClick={() => setShowExample(!showExample)}
+                  >
+                    {showExample ? '收起範例' : '查看範例'}<ChevronDown size={16} aria-hidden="true" />
+                  </button>
                 </div>
+                <div id="issue-example-mobile" hidden={!showExample}><ReportExample example={category.example} /></div>
+                <p className="issue-hint" id="report-description-hint">{category.hint}</p>
+                <div className="issue-textbox" data-invalid={!!descriptionError}>
+                  <textarea
+                    id="report-description" ref={descriptionField} required readOnly={submitting}
+                    rows={4} maxLength={5000} placeholder="請在這裡描述問題…"
+                    aria-describedby="report-description-hint report-description-count report-description-error"
+                    aria-invalid={!!descriptionError}
+                    value={description}
+                    onChange={event => {
+                      setDescription(event.target.value);
+                      if (invalidField === 'description') setInvalidField(null);
+                    }}
+                  />
+                  <span id="report-description-count">{description.length} / 5000</span>
+                </div>
+                <p className="issue-invalid" id="report-description-error" role="alert">{descriptionError}</p>
               </div>
 
-              <div>
-                <label htmlFor="report-email" className="flex items-center gap-2 text-base font-black text-slate-900"><Mail size={18} aria-hidden="true" className="text-indigo-600" />聯絡 Email <span className="text-sm font-bold text-indigo-600">必填</span></label>
-                <p id="report-email-hint" className="mt-1 text-sm text-slate-500">僅在需要釐清問題時，用這個信箱與你聯繫。</p>
-                <input id="report-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" maxLength={320} required autoComplete="email" aria-describedby="report-email-hint" className={fieldClass} />
+              <div className="issue-field">
+                <label className="issue-label" htmlFor="report-email">聯絡信箱<small>必填</small></label>
+                <p className="issue-hint" id="report-email-hint">需要補充資訊時，我們會透過這個信箱聯繫你。</p>
+                <div className="issue-mail">
+                  <Mail size={19} aria-hidden="true" />
+                  <input
+                    type="email" id="report-email" ref={emailField} required readOnly={submitting}
+                    placeholder="name@example.com" maxLength={320} autoComplete="email"
+                    aria-describedby="report-email-hint report-email-error" aria-invalid={invalidField === 'email'}
+                    value={email}
+                    onChange={event => {
+                      setEmail(event.target.value);
+                      if (invalidField === 'email') setInvalidField(null);
+                    }}
+                  />
+                </div>
+                <p className="issue-invalid" id="report-email-error" role="alert">
+                  {invalidField === 'email' && '請填寫有效的電子郵件地址。'}
+                </p>
               </div>
 
-              <div className="flex flex-col items-end border-t border-slate-100 pt-6">
-                {error && <div role="alert" className="mb-4 flex w-full items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700"><AlertCircle size={18} aria-hidden="true" className="mt-0.5 shrink-0" />{error}</div>}
-                <button type="submit" disabled={submitting || descriptionHasInappropriateContent} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-6 py-3.5 text-base font-extrabold text-white shadow-[0_8px_20px_rgba(79,70,229,0.18)] transition hover:bg-indigo-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-not-allowed disabled:opacity-60">
-                  {submitting ? <><Loader2 size={19} aria-hidden="true" className="animate-spin" />傳送中…</> : <><Send size={19} aria-hidden="true" />送出問題回報</>}
+              {error && <div className="issue-error" role="alert"><AlertCircle size={18} aria-hidden="true" />{error}</div>}
+              <div className="issue-actions">
+                <div className="issue-privacy">
+                  <ShieldCheck size={18} aria-hidden="true" />
+                  <p>請勿填寫准考證號或身分證字號。<a href={withBasePath('/privacy')} target="_blank" rel="noopener noreferrer">隱私權政策<span className="sr-only">（另開分頁）</span></a></p>
+                </div>
+                <button type="submit" className="issue-primary" disabled={submitting || blocked}>
+                  {submitting
+                    ? <><Loader2 size={18} className="animate-spin" aria-hidden="true" />傳送中…</>
+                    : <><Send size={18} aria-hidden="true" />送出問題回報</>}
                 </button>
               </div>
             </form>
-          </section>
-
-          <aside className="space-y-4">
-            <section className="rounded-[24px] border border-slate-200 bg-white p-6 shadow-[0_12px_36px_rgba(41,53,92,0.05)]">
-              <span className="inline-grid h-10 w-10 place-items-center rounded-xl bg-amber-100 text-amber-700"><Lightbulb size={21} aria-hidden="true" /></span>
-              <h2 className="mt-4 text-lg font-black">讓回報更容易查核</h2>
-              <ol className="mt-5 space-y-4">
-                {[
-                  ['位置', '哪個頁面、學校、科別或功能？'],
-                  ['現況', '目前看到的內容或錯誤訊息？'],
-                  ['依據', '預期結果或可參考的官方來源？'],
-                ].map(([title, detail], index) => (
-                  <li key={title} className="flex gap-3">
-                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-indigo-50 text-xs font-black text-indigo-700">{index + 1}</span>
-                    <span><strong className="block text-sm font-black">{title}</strong><span className="mt-0.5 block text-sm leading-6 text-slate-600">{detail}</span></span>
-                  </li>
-                ))}
-              </ol>
-            </section>
-            <div className="flex items-start gap-3 rounded-[20px] border border-indigo-100 bg-indigo-50 p-5 text-sm leading-6 text-indigo-900">
-              <ShieldCheck size={20} aria-hidden="true" className="mt-0.5 shrink-0" />
-              <p>提供足夠線索即可，不需要上傳個人證件或成績單。了解資料使用方式可閱讀<a href={withBasePath('/privacy')} className="font-bold underline underline-offset-4 hover:text-indigo-700">隱私權政策</a>。</p>
-            </div>
-          </aside>
+          )}
         </div>
       </div>
     </main>
