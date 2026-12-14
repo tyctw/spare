@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChevronRight, Instagram, Menu, Search, X } from 'lucide-react';
 import { withBasePath } from '../../lib/routes';
 import { menuCategories, ThreadsIcon, type MenuAction, type MenuCategory } from './menuData';
+import { watchNavigationInsets } from './navigationInsets';
 import './navigation-drawer.css';
 
 interface NavigationDrawerProps {
@@ -151,6 +152,10 @@ function SocialLinks() {
 const listClass = 'custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain rounded-t-[2rem] bg-white p-4';
 
 function NavigationDrawer({ isCompact, isScrolled, setActiveModal }: NavigationDrawerProps) {
+  useEffect(() => {
+    if (isCompact) return watchNavigationInsets();
+  }, [isCompact]);
+
   const { panel, navigate, openRoute } = useDrawerNavigation();
   const { open: isOpen, category: mobileCategory } = panel;
   const triggerRef = useRef<HTMLButtonElement>(null);

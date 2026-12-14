@@ -1,3 +1,19 @@
+.home-page .app-header-root,
+.navigation-drawer-panel,
+.site-search-overlay {
+  top: var(--navigation-top, 0px);
+}
+
+.navigation-drawer-panel,
+.site-search-overlay {
+  bottom: var(--navigation-bottom, 0px);
+}
+
+.site-search-overlay {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* Keep layout and scroll handling inside the fixed sheet. Closing makes the
    entire panel inert immediately, including during an interrupted transition. */
 .navigation-drawer-panel {
