@@ -7,7 +7,16 @@
 .home-main {
   width: 100%;
   max-width: none;
-  padding-inline: 13px;
+  /* Reserve the expanded header height even while it collapses on scroll.
+     Only tablets combine a two-line announcement with the taller toolbar. */
+  margin-top: 8.75rem;
+  padding-inline: 9px;
+}
+@media (min-width: 40rem) {
+  .home-main { margin-top: 9.75rem; padding-inline: 13px; }
+}
+@media (min-width: 64rem) {
+  .home-main { margin-top: 9rem; }
 }
 .home-main > :not(.home-hero) {
   max-width: 1176px;
@@ -255,7 +264,6 @@
   .home-membership-promo { grid-template-columns: 1fr; gap: 12px; }
 }
 @media (max-width: 560px) {
-  .home-main { margin-top: 140px; }
   .home-membership-promo { padding: 14px; }
   .home-promo-heading { align-items: flex-start; gap: 11px; }
   .home-promo-icon { width: 44px; height: 44px; border-radius: 13px; }
@@ -283,10 +291,6 @@
   .home-page .app-header-root,
   .home-page .app-header-shell,
   .home-page .app-header-shell > a * { transition: none; }
-}
-.home-main { max-width: none; margin-top: 132px; padding-inline: 13px; }
-@media (max-width: 639px) {
-  .home-main { margin-top: 124px; padding-inline: 9px; }
 }
 .home-page .app-header-announcement { border-color: #e6c95c; background: #ffe58a; color: #513d0f; }
 .home-page .app-header-announcement a:hover { background: #ffdc6a; }
@@ -507,7 +511,6 @@
   .home-next-heading { text-align: left; }
 }
 @media (max-width: 560px) {
-  .home-main { margin-top: 140px; }
   .home-analyze-bar > div { max-width: 100%; }
 }
 

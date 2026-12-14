@@ -96,7 +96,7 @@ export default function ScoreChangePage() {
   return (
     <main className="min-h-screen bg-[#f7f8fc] px-4 py-6 text-slate-900 sm:px-6 sm:py-9">
       <div className="mx-auto max-w-[1280px]">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="page-topbar-row flex flex-wrap items-center justify-between gap-5">
           <PageTopbar title="一分改變分析" parent={{ label: '分析結果', href: '/results' }} />
           <span className="inline-flex items-center gap-2 rounded-full bg-indigo-100 px-3 py-2 text-xs font-bold text-indigo-800">
             <Crown className="h-4 w-4" aria-hidden="true" />會員專屬工具

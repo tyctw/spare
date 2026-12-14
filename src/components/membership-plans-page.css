@@ -259,7 +259,7 @@
 .plans-option:hover .plans-card-cta{background:#0a0a0a;color:#fff;box-shadow:0 6px 18px #0a0a0a1f}
 }
 @media(max-width:1023px),(pointer:coarse){.plans-option-audience,.plans-option-features li{text-wrap:balance}.plans-price-caption{text-wrap:pretty}}
-@media(min-width:561px) and (max-width:950px){.plans-options{display:flex;gap:20px;justify-content:flex-start;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none}.plans-options .plans-option{flex:0 0 280px;min-width:280px;scroll-snap-align:start}}
+@media(min-width:561px) and (max-width:950px){.plans-options{display:flex;min-width:0;gap:20px;justify-content:flex-start;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none}.plans-options .plans-option{flex:0 0 280px;min-width:280px;scroll-snap-align:start}}
 @media(max-width:560px){
 .plans-shell{width:calc(100% - 40px)}.plans-topbar{margin:0 -12px;gap:12px;padding-left:15px}.plans-brand{font-size:15px}.plans-topbar-current{display:none}
 .plans-topbar-account{margin-left:auto;min-width:140px;padding:7px 13px;font-size:12px}

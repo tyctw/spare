@@ -1,4 +1,4 @@
-.category-overview-page { --category-accent: #6345a5; --category-dark: #44317c; --category-soft: #f1ecfb; --category-glow: #e4dbf6; min-height: 100vh; overflow-x: clip; background: #f8fafb; color: #203047; }
+.category-overview-page { --category-accent: #6345a5; --category-dark: #44317c; --category-soft: #f1ecfb; --category-glow: #e4dbf6; min-height: 100vh; padding-top: 8px; overflow-x: clip; background: #f8fafb; color: #203047; }
 .category-overview-page[data-category='choose'] { --category-accent: #8a5b24; --category-dark: #674113; --category-soft: #fff2de; --category-glow: #fae4bd; }
 .category-overview-page[data-category='find'] { --category-accent: #286d9f; --category-dark: #1d537b; --category-soft: #e8f5fc; --category-glow: #d7ecf9; }
 .category-overview-page[data-category='scoring'] { --category-accent: #157875; --category-dark: #0e5b58; --category-soft: #e4f5f1; --category-glow: #d3eee8; }

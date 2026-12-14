@@ -836,7 +836,7 @@ export default function App() {
         id="main-content"
         aria-label="主要內容"
         tabIndex={-1}
-        className="home-main relative z-10 mx-auto mt-32 w-full max-w-[1400px] flex-1 space-y-8 px-4 sm:mt-40 sm:px-6 lg:px-8"
+        className="home-main relative z-10 mx-auto flex-1 space-y-8"
       >
         <HeroBanner />
 

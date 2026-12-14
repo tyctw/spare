@@ -1,13 +1,15 @@
 .page-topbar {
+  --topbar-offset: 8px;
+  --topbar-gap: clamp(20px, 2vw, 28px);
   position: sticky;
-  top: 8px;
+  top: var(--topbar-offset);
   z-index: 40;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-height: 54px;
-  margin: 0 0 8px;
+  margin: 0 0 var(--topbar-gap);
   padding: 6px 7px 6px 20px;
   border: 1px solid #d4ddeb;
   border-radius: 999px;
@@ -16,6 +18,15 @@
   backdrop-filter: blur(16px);
   color: #171e38;
 }
+
+/* Here the sticky bar starts at the very edge of its scroll container.
+   Its visual offset takes space out of the gap before the first card. */
+:where(.mock-volunteer-hero, .life-shell, .privacy-shell) .page-topbar {
+  margin-bottom: calc(var(--topbar-offset) + var(--topbar-gap));
+}
+
+/* A toolbar with a sibling badge uses the row gap when it wraps. */
+.page-topbar-row > .page-topbar { margin-bottom: 0; }
 
 .page-topbar-title {
   position: relative;
