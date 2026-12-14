@@ -1,264 +1,465 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  AlertCircle,
-  ArrowRight,
-  BarChart3,
-  CalendarDays,
-  Clock3,
-  ClipboardList,
-  Copy,
-  CheckCircle2,
-  ExternalLink,
-  GraduationCap,
-  Loader2,
-  MapPin,
-  MessageCircle,
-  Send,
-  ArrowUp,
-  ArrowDown,
-  Trash2,
-  PieChart,
-  Plus,
-  Search,
-  ShieldCheck,
+  AlertCircle, ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, BarChart3, CalendarDays,
+  CheckCircle2, Clock3, ClipboardList, Copy, Eye, GraduationCap, LayoutList, Loader2,
+  MapPin, MessageCircle, Plus, RotateCw, Search, Send, Table2, Trash2, Users, X,
 } from "lucide-react";
-import { callBackend } from "../lib/api";
+import { callBackend, isBackendError } from "../lib/api";
 import { withBasePath } from "../lib/routes";
-import VolunteerVersionHistory from './VolunteerVersionHistory';
-import './shared-report-page.css';
-import type { VolunteerVersion } from '../lib/volunteerVersions';
-import RelatedReading from "./RelatedReading";
+import type { VolunteerVersion } from "../lib/volunteerVersions";
 import PageTopbar from "./PageTopbar";
+import RelatedReading from "./RelatedReading";
+import VolunteerVersionHistory from "./VolunteerVersionHistory";
+import campus from "./shared-campus.svg";
+import "./shared-report-page.css";
 
+type Choice = {
+  name?: string;
+  deptName?: string;
+  shift?: string;
+  levelInfo?: string;
+  groupName?: string;
+  county?: string;
+  preferenceScore?: number | null;
+  preferenceRank?: number | null;
+  sharesPreferenceRank?: boolean;
+  score?: number;
+  points?: number;
+  minScore?: number;
+};
+type AnalysisSchool = {
+  name?: string;
+  type?: string;
+  group?: string;
+  ownership?: string;
+  points?: number;
+  zone?: string;
+};
 type SharedReport = {
   kind: "analysis" | "volunteer";
-  payload: any;
+  payload: {
+    createdAt?: string;
+    region?: string;
+    regionName?: string;
+    choices?: Choice[];
+    results?: {
+      eligibleSchools?: AnalysisSchool[];
+      analysisReport?: { analysisSummary?: string };
+      totalPoints?: number;
+    };
+  };
   expiresAt: string | null;
   collaborationEnabled?: boolean;
   collaborationVersion?: number;
   collaborationConfirmedAt?: string | null;
   collaborationConfirmedBy?: string | null;
 };
-const copyStorageKey = "mock-volunteer-import";
+
+function label(value: unknown) {
+  return typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+}
+
+const dateTime = new Intl.DateTimeFormat("zh-TW", {
+  timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+function formatDate(value?: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : dateTime.format(date);
+}
+
+function ReportPage({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <main className="shared-report">
+      <div className="report-shell">
+        <PageTopbar title={title} />
+        {children}
+      </div>
+    </main>
+  );
+}
 
 export default function SharedReportPage({ token }: { token: string }) {
   const [report, setReport] = useState<SharedReport | null>(null);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
   useEffect(() => {
-    callBackend<SharedReport>({ action: "getSharedReport", token })
-      .then(setReport)
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : "無法讀取分享內容。"),
-      );
-  }, [token]);
-  if (error)
-    return (
-      <PageState
-        icon={<AlertCircle />}
-        title="此分享連結無法使用"
-        message={error}
-      />
-    );
-  if (!report)
-    return (
-      <PageState
-        icon={<Loader2 className="animate-spin" />}
-        title="正在載入分享報告"
-        message="請稍候…"
-      />
-    );
-  const createdAt = report.payload?.createdAt
-    ? new Date(report.payload.createdAt).toLocaleString("zh-TW")
-    : "";
-  if (report.kind === "volunteer")
-    return (
-      <VolunteerReport
-        token={token}
-        choices={
-          Array.isArray(report.payload?.choices) ? report.payload.choices : []
+    const controller = new AbortController();
+    setError("");
+    setReport(null);
+    callBackend<SharedReport>({ action: "getSharedReport", token }, { signal: controller.signal })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (!data?.payload || !["volunteer", "analysis"].includes(data.kind)) {
+          setError("這份分享的內容不完整，請向分享者索取新連結。");
+          return;
         }
-        region={String(report.payload?.region || "")}
-        regionName={String(
-          report.payload?.regionName || report.payload?.region || "--",
-        )}
-        createdAt={createdAt}
-        expiresAt={report.expiresAt}
-        collaborationKey={new URLSearchParams(window.location.search).get("collab") || ""}
-        collaborationEnabled={report.collaborationEnabled === true}
-        collaborationVersion={report.collaborationVersion || 1}
-        collaborationConfirmedAt={report.collaborationConfirmedAt || null}
-        collaborationConfirmedBy={report.collaborationConfirmedBy || null}
-        onChoicesUpdated={(choices, version, confirmation) => setReport((current) => current ? {
-          ...current,
-          payload: { ...current.payload, choices },
-          collaborationVersion: version,
-          collaborationConfirmedAt: confirmation?.confirmedAt ?? null,
-          collaborationConfirmedBy: confirmation?.confirmedBy ?? null,
-        } : current)}
-      />
+        setReport(data);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        if (isBackendError(err) && err.status === 429) {
+          setError("短時間內開啟次數過多，請稍後再試。");
+        } else if (isBackendError(err) && (err.status === 404 || /shared report|連結/.test(err.message))) {
+          setError("連結可能已過期、被撤銷或不完整，請向分享者確認網址。");
+        } else if (isBackendError(err) && (err.code === "NETWORK_ERROR" || err.code === "REQUEST_TIMEOUT")) {
+          setError("請檢查網路連線，或稍後再試。");
+        } else {
+          setError("請稍後再試。若仍無法開啟，請向分享者確認連結是否已過期或撤銷。");
+        }
+      });
+    return () => controller.abort();
+  }, [token, attempt]);
+
+  if (!report) {
+    return (
+      <ReportPage title="分享連結">
+        <section className="report-state" role={error ? "alert" : "status"}>
+          {error ? <AlertCircle size={36} /> : <Loader2 className="animate-spin" size={30} />}
+          <h1>{error ? "無法開啟分享連結" : "正在讀取分享內容…"}</h1>
+          {error && <>
+            <p>{error}</p>
+            <button className="report-button" onClick={() => setAttempt(attempt + 1)}>
+              <RotateCw size={17} />重新載入
+            </button>
+          </>}
+        </section>
+      </ReportPage>
     );
-  const schools = report.payload?.results?.eligibleSchools || [];
+  }
+
+  if (report.kind === "analysis") return <AnalysisReport report={report} />;
   return (
-    <Layout
-      title="落點分析結果"
-      createdAt={createdAt}
-      expiresAt={report.expiresAt}
-    >
-      <section className="rounded-2xl border-2 border-slate-900 bg-slate-900 p-5 text-white">
-        <p className="text-sm font-black text-amber-300">分析摘要</p>
-        <p className="mt-2 font-bold leading-7">
-          {report.payload?.results?.analysisReport?.analysisSummary ||
-            "此報告沒有可顯示的摘要。"}
-        </p>
-        <p className="mt-3 text-sm font-bold text-slate-300">
-          總積分：{report.payload?.results?.totalPoints ?? "--"} ·
-          符合條件校科：{schools.length}
-        </p>
-      </section>
-      <div className="mt-5 space-y-3">
-        {schools.map((school: any, index: number) => (
-          <article
-            key={`${school.name}-${index}`}
-            className="rounded-2xl border-2 border-slate-900 bg-white p-4 shadow-[3px_3px_0px_0px_rgba(15,23,42,1)]"
-          >
-            <h2 className="font-black text-slate-950">{school.name}</h2>
-            <p className="mt-1 text-sm font-bold text-slate-600">
-              {[school.type, school.group, school.ownership]
-                .filter(Boolean)
-                .join(" / ")}
-            </p>
-            <p className="mt-2 text-sm font-black text-indigo-700">
-              參考門檻：{school.points ?? "--"} / {school.zone || "推薦"}
-            </p>
-          </article>
-        ))}
-      </div>
-    </Layout>
+    <VolunteerReport
+      key={token}
+      token={token}
+      report={report}
+      onChoicesUpdated={(choices, version, confirmation) => setReport((current) => current && ({
+        ...current,
+        payload: { ...current.payload, choices },
+        collaborationVersion: version,
+        collaborationConfirmedAt: confirmation?.confirmedAt ?? null,
+        collaborationConfirmedBy: confirmation?.confirmedBy ?? null,
+      }))}
+    />
   );
 }
 
-function VolunteerReport({
-  token,
-  choices,
-  region,
-  regionName,
-  createdAt,
-  expiresAt,
-  collaborationKey,
-  collaborationEnabled,
-  collaborationVersion,
-  collaborationConfirmedAt,
-  collaborationConfirmedBy,
-  onChoicesUpdated,
-}: {
-  token: string;
-  choices: any[];
-  region: string;
-  regionName: string;
-  createdAt: string;
-  expiresAt: string | null;
-  collaborationKey: string;
-  collaborationEnabled: boolean;
-  collaborationVersion: number;
-  collaborationConfirmedAt: string | null;
-  collaborationConfirmedBy: string | null;
-  onChoicesUpdated: (choices: any[], version: number, confirmation?: { confirmedAt: string | null; confirmedBy: string | null }) => void;
+function ReportHeader({ report, title, context, canEdit = false, children }: {
+  report: SharedReport;
+  title: string;
+  context: ReactNode;
+  canEdit?: boolean;
+  children?: ReactNode;
 }) {
-  const [displayMode, setDisplayMode] = useState<'table' | 'cards'>('cards');
-  const canEdit = collaborationEnabled && Boolean(collaborationKey);
-  const summaryChoices = choices.slice(0, 10);
-  const groupCounts = countBy(summaryChoices, (choice) => choice.groupName || '其他');
-  const typeCounts = countBy(summaryChoices, schoolCategory);
-  const createCopy = () => {
-    window.localStorage.setItem(copyStorageKey, JSON.stringify({ region, regionName, choices }));
-    window.location.href = withBasePath('/mock-volunteer?import=shared');
-  };
-  const preferenceScore = (choice: any) => choice.preferenceScore === null
-    ? '不計分'
-    : `${choice.preferenceScore ?? choice.score ?? choice.points ?? choice.minScore ?? '--'} 分`;
-  const groupLink = (name: string) => name === '學術群'
-    ? withBasePath('/general-comprehensive-high-school')
-    : `${withBasePath('/vocational-encyclopedia')}?group=${encodeURIComponent(name)}`;
+  const created = formatDate(report.payload.createdAt);
+  const expires = formatDate(report.expiresAt);
+  return (
+    <header className="report-header">
+      <img className="report-campus" src={campus} width="520" height="220" alt="" />
+      <div className="report-heading">
+        <div className="report-context">
+          <span className="report-access">
+            {canEdit ? <><Users size={15} />共同編輯</> : <><Eye size={16} />僅供檢視</>}
+          </span>
+          {context}
+        </div>
+        <h1>{title}</h1>
+      </div>
+      <div className="report-dates">
+        {created && <span><CalendarDays size={15} />建立於 {created}</span>}
+        <span><Clock3 size={15} />{expires ? "有效至 " + expires : report.expiresAt ? "期限未提供" : "長期分享連結"}</span>
+      </div>
+      {children}
+    </header>
+  );
+}
+
+function VolunteerReport({ token, report, onChoicesUpdated }: {
+  token: string;
+  report: SharedReport;
+  onChoicesUpdated: (choices: Choice[], version: number, confirmation?: {
+    confirmedAt: string | null; confirmedBy: string | null;
+  }) => void;
+}) {
+  const [copyFailed, setCopyFailed] = useState(false);
+  const editorKey = new URLSearchParams(window.location.search).get("collab") || "";
+  const canEdit = report.collaborationEnabled === true && Boolean(editorKey);
+  const region = label(report.payload.region);
+  const regionName = label(report.payload.regionName) || region;
+  const choices = Array.isArray(report.payload.choices) ? report.payload.choices : [];
+
+  function createCopy() {
+    try {
+      window.localStorage.setItem("mock-volunteer-import", JSON.stringify({ region, regionName, choices }));
+    } catch {
+      setCopyFailed(true);
+      return;
+    }
+    window.location.href = withBasePath("/mock-volunteer?import=shared");
+  }
 
   return (
-    <main className="shared-volunteer-page">
-      <div className="shared-volunteer-shell">
-        <PageTopbar title={canEdit ? '共同編輯連結' : '唯讀分享連結'} />
-
-        <header className="shared-volunteer-hero">
-          <div className="shared-volunteer-hero-copy">
-            <span className="shared-volunteer-kicker"><ClipboardList size={17} /> 模擬志願序 · 分享清單</span>
-            <h1>一起看清楚，<br />每一步志願選擇。</h1>
-            <p>依照排列順序查看候選校科，先聚焦最想去的選擇，再討論適合自己的方向。</p>
-            <div className="shared-volunteer-hero-actions">
-              <a href="#shared-choices" className="shared-volunteer-primary">查看志願清單 <ArrowDown size={18} /></a>
-              {canEdit && <a href="#collaboration" className="shared-volunteer-secondary">前往共同編輯 <ArrowDown size={17} /></a>}
-            </div>
+    <ReportPage title={canEdit ? "共同編輯連結" : "唯讀分享連結"}>
+      <ReportHeader
+        report={report}
+        title="模擬志願清單"
+        canEdit={canEdit}
+        context={regionName && <span><MapPin size={16} />{regionName}</span>}
+      >
+        {(canEdit || choices.length > 0) && (
+          <div className="report-actions">
+            {canEdit && <a className="report-button" href="#collaboration">前往共同編輯<ArrowDown size={16} /></a>}
+            {choices.length > 0 && (
+              <button className={canEdit ? "report-button is-secondary" : "report-button"} onClick={createCopy}>
+                <Copy size={16} />建立我的副本
+              </button>
+            )}
+            {!canEdit && <span>複製整份清單，原清單不受影響</span>}
           </div>
-          <div className="shared-volunteer-hero-aside" aria-label="分享摘要">
-            <span className="shared-volunteer-aside-label">這份清單</span>
-            <strong>{choices.length}<small> / 30</small></strong>
-            <span>個志願選項</span>
-            <div><MapPin size={17} />{regionName}</div>
-          </div>
-          <div className="shared-volunteer-meta" aria-label="分享資訊">
-            <div className="shared-volunteer-meta-item">
-              <ShieldCheck size={19} aria-hidden="true" />
-              <span><small>分享權限</small><strong>{canEdit ? '可留言、調整順序與確認版本' : '檢視用清單，無法修改原內容'}</strong></span>
-            </div>
-            <div className="shared-volunteer-meta-item">
-              <CalendarDays size={19} aria-hidden="true" />
-              <span><small>連結期限</small><strong>{expiresAt ? `有效至 ${new Date(expiresAt).toLocaleDateString('zh-TW')}` : '長期分享連結'}</strong></span>
-            </div>
-            {createdAt && <div className="shared-volunteer-meta-item">
-              <Clock3 size={19} aria-hidden="true" />
-              <span><small>建立時間</small><strong>{createdAt}</strong></span>
-            </div>}
-          </div>
-        </header>
+        )}
+        {copyFailed && <p className="report-copy-error" role="alert">無法儲存副本，請允許瀏覽器儲存網站資料後再試。</p>}
+      </ReportHeader>
 
-        <section className="shared-volunteer-copy" aria-labelledby="shared-copy-title">
-          <div><span className="shared-volunteer-copy-icon"><Copy size={21} /></span><div><h2 id="shared-copy-title">想依自己的想法調整？</h2><p>複製這份志願表到自己的模擬頁，試著更換順序或加入其他校科；原分享清單不受影響。</p></div></div>
-          <button type="button" onClick={createCopy}>建立我的副本 <ArrowRight size={18} /></button>
-        </section>
-
-        <section id="shared-choices" className="shared-volunteer-list" aria-labelledby="shared-choices-title">
-          <div className="shared-volunteer-section-head">
-            <div><span className="shared-volunteer-section-label">01 · 志願清單</span><h2 id="shared-choices-title">目前的志願順序</h2><p>由上到下依優先順序排列，點選群別與類型可了解更多。</p></div>
-            <div className="shared-volunteer-display-controls" role="group" aria-label="清單顯示方式">
-              <button type="button" aria-pressed={displayMode === 'cards'} onClick={() => setDisplayMode('cards')}>卡片</button>
-              <button type="button" aria-pressed={displayMode === 'table'} onClick={() => setDisplayMode('table')}>表格</button>
-            </div>
-          </div>
-          {choices.length === 0 ? (
-            <div className="shared-volunteer-empty"><ClipboardList size={30} /><h3>這份分享還沒有志願</h3><p>建立自己的模擬清單，開始整理想了解的學校與科別。</p><a href={withBasePath('/mock-volunteer')}>前往模擬志願序 <ArrowRight size={17} /></a></div>
-          ) : displayMode === 'cards' ? (
-            <ol className="shared-volunteer-cards">
-              {choices.map((choice: any, index: number) => (
-                <li key={`${choice.code}-${choice.deptCode}-${index}`} className="shared-volunteer-choice">
-                  <span className="shared-volunteer-rank" aria-label={`第 ${index + 1} 志願`}>{String(index + 1).padStart(2, '0')}</span>
-                  <div className="shared-volunteer-choice-main"><span className="shared-volunteer-choice-caption">第 {index + 1} 志願</span><h3>{choice.name || '未提供學校名稱'}</h3><p>{choice.deptName || '未提供科別'}{choice.shift ? `（${choice.shift}）` : ''}</p>
-                    <div className="shared-volunteer-tags">
-                      {choice.levelInfo && <a href={withBasePath('/school-types')}>{choice.levelInfo}<ExternalLink size={13} /></a>}
-                      {choice.groupName && <a href={groupLink(choice.groupName)}>{choice.groupName}<ExternalLink size={13} /></a>}
-                      {choice.county && <span><MapPin size={13} />{choice.county}</span>}
-                    </div>
-                  </div>
-                  <div className="shared-volunteer-score"><small>志願序分數</small><strong>{preferenceScore(choice)}</strong></div>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <div className="shared-volunteer-table-wrap"><table><thead><tr><th>順序</th><th>學校</th><th>科別／班別</th><th>志願序分數</th><th>類型／群別</th><th>地區</th></tr></thead><tbody>{choices.map((choice: any, index: number) => <tr key={`${choice.code}-${choice.deptCode}-${index}`}><td><span className="shared-volunteer-table-rank">{index + 1}</span></td><td><strong>{choice.name || '未提供'}</strong></td><td>{choice.deptName || '未提供'}{choice.shift ? `（${choice.shift}）` : ''}</td><td><strong>{preferenceScore(choice)}</strong></td><td><div className="shared-volunteer-table-tags">{choice.levelInfo && <a href={withBasePath('/school-types')}>{choice.levelInfo}</a>}{choice.groupName && <a href={groupLink(choice.groupName)}>{choice.groupName}</a>}</div></td><td>{choice.county || '--'}</td></tr>)}</tbody></table></div>
-          )}
-        </section>
-
-        {choices.length > 0 && <section className="shared-volunteer-insights" aria-labelledby="shared-insights-title"><div className="shared-volunteer-section-head"><div><span className="shared-volunteer-section-label">02 · 方向觀察</span><h2 id="shared-insights-title">前 10 個志願的分布</h2><p>快速看出清單偏向哪些群科與學校類型，作為討論的起點。</p></div><span className="shared-volunteer-insights-note"><BarChart3 size={16} />依前 {summaryChoices.length} 個志願統計</span></div><div className="shared-volunteer-insights-grid"><DistributionCard icon={<GraduationCap size={20} />} title="群科分布" entries={groupCounts} linkFor={groupLink} /><DistributionCard icon={<PieChart size={20} />} title="學校類型" entries={typeCounts} linkFor={() => withBasePath('/school-types')} /></div></section>}
-
-        {canEdit && <VolunteerCollaborationPanel token={token} editorKey={collaborationKey} choices={choices} initialVersion={collaborationVersion} initialConfirmedAt={collaborationConfirmedAt} initialConfirmedBy={collaborationConfirmedBy} onChoicesUpdated={onChoicesUpdated} />}
-        <DecisionFooter createdAt={createdAt} />
+      <div className={choices.length ? "report-grid" : undefined}>
+        <ChoiceList choices={choices} />
+        {choices.length > 0 && <ChoiceSummary choices={choices} />}
       </div>
-    </main>
+
+      {canEdit && <VolunteerCollaborationPanel
+        token={token}
+        editorKey={editorKey}
+        choices={choices}
+        initialVersion={report.collaborationVersion || 1}
+        initialConfirmedAt={report.collaborationConfirmedAt || null}
+        initialConfirmedBy={report.collaborationConfirmedBy || null}
+        onChoicesUpdated={onChoicesUpdated}
+      />}
+      <footer className="report-footer">
+        <nav aria-label="志願規劃工具">
+          <a href={withBasePath("/mock-volunteer")}>模擬志願序<ArrowRight size={15} /></a>
+          <a href={withBasePath("/strategy")}>志願選填策略<ArrowRight size={15} /></a>
+          <a href={withBasePath("/school-types")}>學校類型解析<ArrowRight size={15} /></a>
+          <a href={withBasePath("/departments")}>科別總覽<ArrowRight size={15} /></a>
+        </nav>
+        <p>模擬清單僅供規劃，正式選填請以官方系統及當年度簡章為準。</p>
+      </footer>
+    </ReportPage>
+  );
+}
+
+function groupLink(group: string) {
+  return group === "學術群"
+    ? withBasePath("/general-comprehensive-high-school")
+    : withBasePath("/vocational-encyclopedia") + "?group=" + encodeURIComponent(group);
+}
+
+function ChoiceDetails({ choice, position }: { choice: Choice; position: number }) {
+  const level = label(choice.levelInfo);
+  const group = label(choice.groupName);
+  const county = label(choice.county);
+  return (
+    <div className="choice-details">
+      {Number.isInteger(choice.preferenceRank) && choice.preferenceRank > 0 && choice.preferenceRank !== position && (
+        <span>第 {choice.preferenceRank} 志願{choice.sharesPreferenceRank === true && "（同序）"}</span>
+      )}
+      {level && <a href={withBasePath("/school-types")}>{level}<ArrowUpRight size={13} /></a>}
+      {group && <a href={groupLink(group)}>{group}<ArrowUpRight size={13} /></a>}
+      {county && <span><MapPin size={13} />{county}</span>}
+    </div>
+  );
+}
+
+function ChoiceScore({ choice }: { choice: Choice }) {
+  const score = choice.preferenceScore === null ? null
+    : label(choice.preferenceScore ?? choice.score ?? choice.points ?? choice.minScore);
+  if (!score) return <span className="choice-unscored">{score === null ? "不計分" : "未提供"}</span>;
+  return <strong>{score}<small> 分</small></strong>;
+}
+
+function choiceDepartment(choice: Choice) {
+  return [label(choice.deptName) || "未提供科別", label(choice.shift)].filter(Boolean).join(" · ");
+}
+
+function searchKey(value: string) {
+  return value.replace(/臺/g, "台").replace(/\s+/g, "").toLowerCase();
+}
+
+function ChoiceList({ choices }: { choices: Choice[] }) {
+  const [table, setTable] = useState(false);
+  const [query, setQuery] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const term = searchKey(query);
+  // Keep the original list position even when only a few schools match.
+  const rows = choices.map((item, index) => ({ choice: item ?? {}, rank: index + 1 }))
+    .filter(({ choice }) => !term || [
+      choice.name, choice.deptName, choice.shift, choice.groupName, choice.levelInfo, choice.county,
+    ].some((field) => searchKey(label(field)).includes(term)));
+
+  function clearSearch() {
+    setQuery("");
+    input.current?.focus();
+  }
+
+  if (!choices.length) return (
+    <section className="report-empty">
+      <ClipboardList size={30} />
+      <h2>這份清單還沒有志願</h2>
+      <a className="report-button" href={withBasePath("/mock-volunteer")}>前往模擬志願序<ArrowRight size={16} /></a>
+    </section>
+  );
+
+  return (
+    <section id="shared-choices" aria-labelledby="shared-choices-title">
+      <div className="choice-toolbar">
+        <h2 id="shared-choices-title">志願順序<span aria-live="polite">{term ? rows.length + " / " : ""}{choices.length} 筆</span></h2>
+        <div className="choice-modes" role="group" aria-label="清單顯示方式">
+          <button aria-pressed={!table} onClick={() => setTable(false)}><LayoutList size={16} />卡片</button>
+          <button aria-pressed={table} onClick={() => setTable(true)}><Table2 size={16} />表格</button>
+        </div>
+      </div>
+      <div className="choice-tools">
+        <div className="choice-search">
+          <Search size={18} aria-hidden="true" />
+          <input
+            ref={input}
+            autoComplete="off"
+            aria-label="搜尋志願"
+            placeholder="搜尋校名、科別或群科"
+            value={query}
+            enterKeyHint="search"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing) clearSearch(); }}
+          />
+          {query && <button onClick={clearSearch} aria-label="清除搜尋"><X size={18} /></button>}
+        </div>
+        <a href="#shared-insights" className="choice-summary-link"><BarChart3 size={17} />分布</a>
+      </div>
+      {!rows.length ? (
+        <div className="report-empty" role="status">
+          <Search size={26} /><h3>找不到符合的志願</h3>
+          <button className="report-button is-secondary" onClick={clearSearch}>顯示全部志願</button>
+        </div>
+      ) : table ? (
+        <div className="choice-table">
+          <table aria-label="志願順序">
+            <thead><tr><th scope="col">順序</th><th scope="col">學校與科別</th><th scope="col">類型與地區</th><th scope="col">志願序分數</th></tr></thead>
+            <tbody>
+              {rows.map(({ choice, rank }) => (
+                <tr key={rank}>
+                  <td>{rank}</td>
+                  <th scope="row">
+                    {label(choice.name) || "未提供校名"}
+                    <span>{choiceDepartment(choice)}</span>
+                    <div className="choice-mobile-details"><ChoiceDetails choice={choice} position={rank} /></div>
+                  </th>
+                  <td><ChoiceDetails choice={choice} position={rank} /></td>
+                  <td><ChoiceScore choice={choice} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <ol className="choice-cards" role="list">
+          {rows.map(({ choice, rank }) => (
+            <li key={rank} value={rank}>
+              <span className="choice-rank"><span className="sr-only">第</span>{String(rank).padStart(2, "0")}<span className="sr-only">筆</span></span>
+              <div className="choice-school">
+                <h3>{label(choice.name) || "未提供校名"}</h3>
+                <p>{choiceDepartment(choice)}</p>
+              </div>
+              <div className="choice-score"><span>志願序分數</span><ChoiceScore choice={choice} /></div>
+              <ChoiceDetails choice={choice} position={rank} />
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function schoolCategory(choice: Choice) {
+  const group = label(choice?.groupName);
+  if (choice?.levelInfo === "普通科" || group === "學術群") return "普通高中";
+  if (group || ["專業群科", "實用技能學程"].includes(choice?.levelInfo)) return "技術型高中";
+  return "其他類型";
+}
+
+function Distribution({ title, values, linkFor }: {
+  title: string;
+  values: string[];
+  linkFor: (name: string) => string;
+}) {
+  const counts = new Map<string, number>();
+  for (const key of values) counts.set(key, (counts.get(key) || 0) + 1);
+  return (
+    <section className="choice-distribution">
+      <h3>{title}</h3>
+      {[...counts].sort((a, b) => b[1] - a[1]).map(([name, count]) => (
+        <div key={name}>
+          <div className="distribution-label">
+            {name === "其他" ? <span>{name}</span> : <a href={linkFor(name)}>{name}<ArrowUpRight size={14} /></a>}
+            <span>{count} 筆 <b>{Math.round(count / values.length * 100)}%</b></span>
+          </div>
+          <div className="distribution-track" aria-hidden="true">
+            <div style={{ width: count / values.length * 100 + "%" }} />
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function ChoiceSummary({ choices }: { choices: Choice[] }) {
+  const first = choices.slice(0, 10);
+  return (
+    <aside id="shared-insights" className="choice-summary" aria-labelledby="shared-insights-title">
+      <h2 id="shared-insights-title"><BarChart3 size={21} />志願分布</h2>
+      <p>依清單前 {first.length} 個志願統計</p>
+      <Distribution title="群科分布" values={first.map(choice => label(choice?.groupName) || "其他")} linkFor={groupLink} />
+      <Distribution title="學校類型" values={first.map(schoolCategory)} linkFor={() => withBasePath("/school-types")} />
+      <a className="choice-summary-link" href="#shared-choices">回到志願清單<ArrowUp size={16} /></a>
+    </aside>
+  );
+}
+
+function AnalysisReport({ report }: { report: SharedReport }) {
+  const results = report.payload.results;
+  const schools = Array.isArray(results?.eligibleSchools) ? results.eligibleSchools : [];
+  const zones = new Map([["reach", "夢幻區"], ["target", "實際區"], ["safe", "保守區"]]);
+  return (
+    <ReportPage title="唯讀分享連結">
+      <ReportHeader
+        report={report}
+        title="落點分析結果"
+        context={<span><GraduationCap size={18} />總積分 {label(results?.totalPoints) || "未提供"}</span>}
+      />
+      <div className="analysis-content">
+        <section className="analysis-summary">
+          <h2>分析摘要</h2>
+          <p>{label(results?.analysisReport?.analysisSummary) || "此報告沒有可顯示的摘要。"}</p>
+        </section>
+        <h2>符合條件的校科（{schools.length}）</h2>
+        {schools.map((school, index) => (
+          <article className="analysis-school" key={index}>
+            <div>
+              <h3>{label(school?.name) || "未提供校名"}</h3>
+              <p>{[school?.type, school?.group, school?.ownership].map(label).filter(Boolean).join(" · ")}</p>
+            </div>
+            <div>
+              <strong>{zones.get(school?.zone) || label(school?.zone) || "推薦"}</strong>
+              <p>參考門檻 {label(school?.points) || "未提供"}</p>
+            </div>
+          </article>
+        ))}
+        <p className="report-footer">分析結果僅供參考，正式選填請以官方系統及當年度簡章為準。</p>
+        <RelatedReading path="/strategy" />
+      </div>
+    </ReportPage>
   );
 }
 
@@ -389,7 +590,7 @@ function VolunteerCollaborationPanel({ token, editorKey, choices, initialVersion
     finally { setSaving(false); }
   };
   return <section id="collaboration" className="shared-volunteer-collaboration">
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><p className="flex items-center gap-2 text-xs font-black tracking-[.16em] text-indigo-700"><MessageCircle className="h-4 w-4" />03 · 家庭協作</p><h2 className="mt-1 text-2xl font-black text-slate-950">一起調整，也留下討論紀錄</h2><p className="mt-2 max-w-2xl text-sm font-bold leading-6 text-slate-600">這是一份可編輯連結。調整志願、留言與確認都會記錄時間與版本；請只轉傳給願意一起討論的人。</p></div><span className="shrink-0 rounded-xl border-2 border-slate-900 bg-indigo-100 px-3 py-2 text-sm font-black text-indigo-950">第 {version} 版</span></div>
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><p className="flex items-center gap-2 text-xs font-black tracking-[.16em] text-indigo-700"><MessageCircle className="h-4 w-4" />家庭協作</p><h2 className="mt-1 text-2xl font-black text-slate-950">一起調整，也留下討論紀錄</h2><p className="mt-2 max-w-2xl text-sm font-bold leading-6 text-slate-600">這是一份可編輯連結。調整志願、留言與確認都會記錄時間與版本；請只轉傳給願意一起討論的人。</p></div><span className="shrink-0 rounded-xl border-2 border-slate-900 bg-indigo-100 px-3 py-2 text-sm font-black text-indigo-950">第 {version} 版</span></div>
     <label className="mt-4 block text-sm font-bold">這次修改的原因（選填）<input maxLength={120} value={revisionNote} onChange={e => setRevisionNote(e.target.value)} placeholder="例如：考量交通，調整優先順序" className="mt-2 w-full rounded-xl border-2 p-2" /></label>
     <VolunteerVersionHistory versions={versions} choices={choices} busy={!ready || saving || loading} onSave={note => saveChoices(choices, undefined, note)} onRestore={v => saveChoices(v.choices, v.version)} />
     <p className="text-xs text-slate-500">顯示最近 100 版；功能啟用前的舊內容無法回溯。每次修改自動保存，還原會清除原確認狀態。</p>
@@ -398,159 +599,4 @@ function VolunteerCollaborationPanel({ token, editorKey, choices, initialVersion
     <div className="mt-4 rounded-2xl border-2 border-slate-900 bg-amber-50 p-4"><h3 className="font-black text-slate-950">討論與版本紀錄</h3>{loading ? <p className="mt-3 text-sm font-bold text-slate-500">正在讀取紀錄…</p> : events.length ? <><ol className="mt-3 space-y-3">{events.slice(0, showAllEvents ? events.length : 5).map((event) => <li key={event.id} className="border-l-4 border-indigo-300 pl-3 text-sm"><p className="font-black text-slate-950">{event.actor_name} <span className="font-bold text-slate-500">· {event.event_type === 'comment' ? '留言' : event.event_type === 'confirmed' ? '確認版本' : '更新志願'}</span></p><p className="mt-1 font-bold leading-6 text-slate-700">{event.message}</p><p className="mt-1 text-xs font-bold text-slate-400">{new Date(event.created_at).toLocaleString('zh-TW')}{event.version ? ` · 第 ${event.version} 版` : ''}</p></li>)}</ol>{events.length > 5 && <button type="button" onClick={() => setShowAllEvents((value) => !value)} className="mt-4 w-full rounded-xl border-2 border-slate-900 bg-white px-4 py-2.5 text-sm font-black text-slate-800 transition hover:bg-amber-100">{showAllEvents ? '收合紀錄' : `查看全部紀錄（${events.length} 筆）`}</button>}</> : <p className="mt-3 text-sm font-bold text-slate-500">還沒有討論紀錄；從一則留言開始吧。</p>}</div>
     {error && <p role="alert" className="fixed bottom-4 left-1/2 z-[70] w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 rounded-2xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-center text-sm font-bold leading-6 text-rose-700 shadow-[0_8px_24px_rgba(15,23,42,0.16)] sm:bottom-6 sm:px-5">{error}</p>}
   </section>;
-}
-
-function DecisionFooter({ createdAt }: { createdAt?: string }) {
-  return <footer className="shared-volunteer-footer">
-    <div className="shared-volunteer-footer-main">
-      <div><span>接下來可以這樣看</span><h2>把清單變成更有把握的選擇</h2><p>先確認選填策略，再比較學校類型與科別；需要不同排序時，建立自己的模擬清單。</p></div>
-      <a href={withBasePath('/mock-volunteer')}>開始我的志願規劃 <ArrowRight size={18} /></a>
-    </div>
-    <div className="shared-volunteer-footer-links">
-      <a href={withBasePath('/strategy')}><strong>志願選填策略</strong><span>了解排序與風險配置</span><ArrowRight size={18} /></a>
-      <a href={withBasePath('/school-types')}><strong>學校類型解析</strong><span>看懂普高、技高與五專</span><ArrowRight size={18} /></a>
-      <a href={withBasePath('/departments')}><strong>科別總覽</strong><span>探索不同群科的學習內容</span><ArrowRight size={18} /></a>
-    </div>
-    <p className="shared-volunteer-footer-note">{createdAt && `清單建立於 ${createdAt} · `}本站模擬清單僅供討論與規劃，正式選填請以官方系統及當年度簡章為準。</p>
-  </footer>;
-}
-function countBy(
-  choices: any[],
-  getKey: (choice: any) => string,
-): [string, number][] {
-  const counts = new Map<string, number>();
-  choices.forEach((choice) => {
-    const key = getKey(choice);
-    counts.set(key, (counts.get(key) || 0) + 1);
-  });
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-}
-function schoolCategory(choice: any) {
-  if (choice.levelInfo === "普通科" || choice.groupName === "學術群")
-    return "普通高中";
-  if (
-    ["專業群科", "實用技能學程"].includes(choice.levelInfo) ||
-    (choice.groupName && choice.groupName !== "學術群")
-  )
-    return "技術型高中";
-  return "其他類型";
-}
-function DistributionCard({
-  icon,
-  title,
-  entries,
-  linkFor,
-}: {
-  icon: ReactNode;
-  title: string;
-  entries: [string, number][];
-  linkFor?: (name: string) => string;
-}) {
-  const total = entries.reduce((sum, [, count]) => sum + count, 0) || 1;
-  return (
-    <section className="rounded-2xl border-2 border-slate-900 bg-slate-50 p-4">
-      <div className="flex items-center gap-2">
-        <span className="rounded-lg border-2 border-slate-900 bg-white p-2 text-indigo-700">
-          {icon}
-        </span>
-        <h3 className="font-black text-slate-950">{title}</h3>
-      </div>
-      <div className="mt-4 space-y-3">
-        {entries.map(([name, count]) => {
-          const href = linkFor?.(name);
-          return (
-            <div key={name}>
-              <div className="flex items-center justify-between gap-2 text-sm">
-                <span className="min-w-0 truncate font-bold text-slate-700">
-                  {href ? (
-                    <a
-                      href={href}
-                      className="inline-flex items-center gap-1 text-indigo-700 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-950"
-                    >
-                      {name}
-                      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                    </a>
-                  ) : (
-                    name
-                  )}
-                </span>
-                <span className="shrink-0 font-black text-slate-950">
-                  {count}{" "}
-                  <small className="text-slate-500">
-                    ({Math.round((count / total) * 100)}%)
-                  </small>
-                </span>
-              </div>
-              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200">
-                <div
-                  className="h-full rounded-full bg-indigo-500"
-                  style={{ width: `${(count / total) * 100}%` }}
-                />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-function Layout({
-  title,
-  createdAt,
-  expiresAt,
-  children,
-}: {
-  title: string;
-  createdAt: string;
-  expiresAt: string | null;
-  children: ReactNode;
-}) {
-  return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900">
-      <div className="mx-auto max-w-3xl">
-        <PageTopbar title={title} />
-        <header className="mt-5 rounded-[2rem] border-4 border-slate-900 bg-indigo-600 p-6 text-white shadow-[7px_7px_0px_0px_rgba(15,23,42,1)]">
-          <div className="flex items-center gap-2 text-indigo-100">
-            <ShieldCheck className="h-5 w-5" />
-            唯讀分享
-          </div>
-          <h1 className="mt-2 text-3xl font-black">{title}</h1>
-          <p className="mt-3 text-sm font-bold text-indigo-100">
-            {createdAt && `建立於 ${createdAt} · `}{expiresAt ? `有效至 ${new Date(expiresAt).toLocaleDateString("zh-TW")}` : "會員專屬長期連結"}
-          </p>
-        </header>
-        <div className="mt-6">{children}</div>
-        <p className="mt-6 text-center text-xs font-bold text-slate-500">
-          本頁僅供檢視；實際選填請以官方系統與簡章為準。
-        </p>
-        <div className="mt-8">
-          <RelatedReading path="/strategy" />
-        </div>
-      </div>
-    </main>
-  );
-}
-function PageState({
-  icon,
-  title,
-  message,
-}: {
-  icon: ReactNode;
-  title: string;
-  message: string;
-}) {
-  return (
-    <main className="min-h-screen bg-slate-50 p-5 text-slate-900">
-      <div className="mx-auto max-w-3xl"><PageTopbar title={title} /></div>
-      <div className="grid min-h-[70vh] place-items-center text-center">
-        <div>
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-slate-900 bg-amber-300">
-            {icon}
-          </div>
-          <h1 className="text-2xl font-black">{title}</h1>
-          <p className="mt-2 font-bold text-slate-500">{message}</p>
-        </div>
-      </div>
-    </main>
-  );
 }
