@@ -8,6 +8,7 @@ import Footer from './components/layout/Footer.tsx';
 import AppErrorBoundary from './components/AppErrorBoundary.tsx';
 import AccessibilityEnhancements from './components/AccessibilityEnhancements.tsx';
 import { initializeAdvertising } from './lib/membership.ts';
+import { createHomeServiceScheduler } from './lib/homeServices.ts';
 
 const RelatedReading = lazy(() => import('./components/RelatedReading.tsx'));
 const VocationalComparePage = lazy(() => import('./components/VocationalComparePage.tsx'));
@@ -148,55 +149,8 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-function startAdvertising() {
-  window.dispatchEvent(new Event('admission-third-party-ready'));
-  void initializeAdvertising();
-}
-
-function scheduleHomeServices() {
-  // First taps on mobile used to download and run all three third-party
-  // scripts in the same frames the menu needed. Use one cancellable timer.
-  let menuOpen = false;
-  let timer = window.setTimeout(start, 5_000);
-  let queued = false;
-
-  function start() {
-    if (menuOpen) return;
-    window.removeEventListener('pageshow', onRestore);
-    window.removeEventListener('admission-menu-change', onMenuChange);
-    window.removeEventListener('pointerdown', onInteraction);
-    window.removeEventListener('keydown', onInteraction);
-    startAdvertising();
-  }
-
-  function onInteraction() {
-    if (menuOpen || queued) return;
-    queued = true;
-    window.clearTimeout(timer);
-    timer = window.setTimeout(start, 650);
-  }
-
-  function onRestore(event: PageTransitionEvent) {
-    // A timer frozen on the way out may otherwise fire on the first frame back.
-    if (event.persisted && !menuOpen) {
-      window.clearTimeout(timer);
-      queued = false;
-      timer = window.setTimeout(start, 5_000);
-    }
-  }
-
-  function onMenuChange(event: Event) {
-    menuOpen = (event as CustomEvent<boolean>).detail;
-    window.clearTimeout(timer);
-    queued = false;
-    if (!menuOpen) onInteraction();
-  }
-
-  window.addEventListener('pageshow', onRestore);
-  window.addEventListener('pointerdown', onInteraction, { passive: true });
-  window.addEventListener('keydown', onInteraction);
-  window.addEventListener('admission-menu-change', onMenuChange);
-}
-
-if (path === '/') scheduleHomeServices();
-else startAdvertising();
+// Use the same gate for startup and for the scripts requested later by
+// asynchronous LINE and membership checks. Other pages start immediately.
+const whenQuiet = path === '/' ? createHomeServiceScheduler() : (job: () => void) => job();
+window.dispatchEvent(new CustomEvent('admission-third-party-ready', { detail: { whenQuiet } }));
+whenQuiet(() => { void initializeAdvertising(); });

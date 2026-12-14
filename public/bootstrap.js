@@ -22,13 +22,17 @@
     document.head.appendChild(script);
   }
 
-  // Ads are loaded only after the application has checked membership status.
-  window.loadAdmissionAds = function () {
+  // Recheck the menu at insertion time, including after a slow response.
+  let whenQuiet = function (job) { job(); };
+
+  function loadAds() {
     if (window.__admissionAdsDisabled || window.__admissionAdsLoaded) return;
     window.__admissionAdsLoaded = true;
     loadScript('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6966991656561179', { crossOrigin: 'anonymous' });
     loadScript('https://fundingchoicesmessages.google.com/i/pub-6966991656561179?ers=1');
-  };
+  }
+
+  window.loadAdmissionAds = function () { whenQuiet(loadAds); };
 
   window.disableAdmissionAds = function () {
     window.__admissionAdsDisabled = true;
@@ -52,7 +56,7 @@
   window.enableAdmissionAds = function () {
     window.__admissionAdsDisabled = false;
     window.loadAdmissionAds();
-    signalGooglefcPresent();
+    whenQuiet(signalGooglefcPresent);
   };
 
   function startThirdPartyServices() {
@@ -69,11 +73,13 @@
   // Third-party tags are intentionally outside the first-render window so
   // they cannot delay the homepage's content or interaction readiness.
   var servicesStarted = false;
-  function startWhenAllowed() {
+  function startWhenAllowed(event) {
     if (servicesStarted) return;
     servicesStarted = true;
-    Promise.resolve(window.__lineLoginExchangePromise).catch(function () { return false; }).then(startThirdPartyServices);
+    if (event.detail?.whenQuiet) whenQuiet = event.detail.whenQuiet;
+    Promise.resolve(window.__lineLoginExchangePromise)
+      .catch(function () { return false; })
+      .then(function () { whenQuiet(startThirdPartyServices); });
   }
-  // main.tsx owns the fallback timer so an open menu can defer it.
   window.addEventListener('admission-third-party-ready', startWhenAllowed, { once: true });
 }());
